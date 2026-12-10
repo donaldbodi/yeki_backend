@@ -21,7 +21,8 @@ from apps.core.schema_examples import (
     EXEMPLE_PAGINATION,
     PARAMS_PAGINATION,
 )
-from apps.formation.models import Parcours, Departement, Cours
+from apps.formation.models import Parcours, Departement, Cours, DepartementSuivi
+from apps.formation.services import cours_pour_apprenant
 from apps.formation.serializers import ParcoursSerializer
 
 
@@ -336,6 +337,29 @@ def parcours_unique(request, parcours_id):
     return Response(serializer.data, status=status.HTTP_200_OK)
 
 
+def serialiser_departement_apprenant(dept, profile, request):
+    """
+    Département de formation ou de prépa concours tel que le voit un
+    apprenant (catalogue et « Mes formations / Mes prépas »), avec les cours
+    de son contexte (`cours_pour_apprenant`).
+    """
+    cours_data = [
+        {
+            "id": cours.id,
+            "titre": cours.titre,
+            "niveau": cours.niveau,
+            "description_brief": cours.description_brief or "",
+            "color_code": cours.color_code,
+            "icon_name": cours.icon_name,
+            "nb_lecons": cours.nb_lecons,
+            "nb_devoirs": cours.nb_devoirs,
+            "progression": 0.0,
+        }
+        for cours in cours_pour_apprenant(dept, profile)
+    ]
+    return ApprenantConcoursFormationsView._serialiser_departement(None, dept, cours_data, request)
+
+
 class ApprenantConcoursFormationsView(PaginatedListMixin, APIView):
     """
     GET /api/apprenant/prepa-concours/   → type='prepa' (concours)
@@ -378,36 +402,20 @@ class ApprenantConcoursFormationsView(PaginatedListMixin, APIView):
             est_actif=True,
         ).select_related("parcours", "cadre__user")
 
+        # Départements déjà dans « Mes formations » / « Mes prépas concours ».
+        suivis = dict(
+            DepartementSuivi.objects.filter(apprenant=request.user).values_list("departement_id", "masque")
+        )
+
         resultats = []
         for dept in depts:
             # Filtrer par niveau
             if not dept.est_accessible_par_niveau(niveau_apprenant):
                 continue
-
-            # Récupérer les cours du département
-            cours_qs = Cours.objects.filter(departement=dept)
-
-            # Filtrer les cours par niveau
-            if niveau_apprenant:
-                cours_qs = cours_qs.filter(niveau__iexact=niveau_apprenant)
-
-            cours_data = []
-            for cours in cours_qs:
-                cours_data.append(
-                    {
-                        "id": cours.id,
-                        "titre": cours.titre,
-                        "niveau": cours.niveau,
-                        "description_brief": cours.description_brief or "",
-                        "color_code": cours.color_code,
-                        "icon_name": cours.icon_name,
-                        "nb_lecons": cours.nb_lecons,
-                        "nb_devoirs": cours.nb_devoirs,
-                        "progression": 0.0,  # À calculer avec _progression_cours si besoin
-                    }
-                )
-
-            resultats.append(self._serialiser_departement(dept, cours_data, request))
+            donnees = serialiser_departement_apprenant(dept, profile, request)
+            donnees["suivi"] = dept.id in suivis
+            donnees["masque"] = suivis.get(dept.id, False)
+            resultats.append(donnees)
 
         # Filtrage par niveau fait en Python (méthode de modèle, pas un
         # filtre DB) : la pagination se fait sur la liste déjà filtrée.

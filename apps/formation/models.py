@@ -768,3 +768,29 @@ class LeconLike(models.Model):
 
     def __str__(self):
         return f"{self.user.username} → {self.lecon.titre}"
+
+
+class DepartementSuivi(models.Model):
+    """
+    « Mes formations » / « Mes prépas concours » : départements (formation
+    ou prépa concours, jamais mélangés) ajoutés par l'apprenant à sa liste.
+    - masqué : caché de la liste sans rien perdre (abonnements conservés) ;
+    - retiré : la ligne est supprimée ET l'apprenant perd tout dans ce
+      département (abonnements, accès accordé, demandes d'accès), voir
+      `apps/formation/views/mes_departements.py`.
+    """
+
+    apprenant = models.ForeignKey(User, on_delete=models.CASCADE, related_name="departements_suivis")
+    departement = models.ForeignKey(Departement, on_delete=models.CASCADE, related_name="suivis")
+    masque = models.BooleanField(default=False)
+    ajoute_le = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "yeki_departement_suivi"
+        ordering = ["-ajoute_le"]
+        constraints = [
+            models.UniqueConstraint(fields=["apprenant", "departement"], name="unique_departement_suivi")
+        ]
+
+    def __str__(self):
+        return f"{self.apprenant} suit {self.departement}"

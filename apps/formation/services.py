@@ -104,7 +104,7 @@ def _serialise_cours(c, prog_map):
     }
 
 
-def _serialise_departement_detail(dept, prog_map=None, include_cours=False, user=None):
+def _serialise_departement_detail(dept, prog_map=None, include_cours=False, user=None, cours_qs=None):
     """Sérialise un Departement avec tous les champs enrichis selon son type."""
     from apps.accounts.services import _nom_profil
 
@@ -185,9 +185,9 @@ def _serialise_departement_detail(dept, prog_map=None, include_cours=False, user
         base["est_formation_classique"] = False
 
     if include_cours:
-        cours_qs = Cours.objects.filter(departement=dept).select_related(
-            "enseignant_principal__user"
-        )
+        if cours_qs is None:
+            cours_qs = Cours.objects.filter(departement=dept)
+        cours_qs = cours_qs.select_related("enseignant_principal__user")
         pm = prog_map or (_progression_cours(user, cours_qs) if user else {})
         base["cours"] = [_serialise_cours(c, pm) for c in cours_qs]
         base["nb_cours"] = cours_qs.count()
@@ -198,3 +198,26 @@ def _serialise_departement_detail(dept, prog_map=None, include_cours=False, user
         base["nb_cours"] = nb
 
     return base
+
+
+def cours_pour_apprenant(dept, profile):
+    """
+    Cours d'un département tels qu'un apprenant doit les voir, selon le
+    contexte du département (jamais mélangé avec un autre département) :
+    - formation : tous ses cours — leurs niveaux sont des niveaux de
+      formation (débutant, avancé…), pas le niveau scolaire de l'apprenant.
+      Bug corrigé : filtrés jusqu'ici sur le niveau scolaire, une formation
+      métier apparaissait avec 0 module ;
+    - prépa concours (et cursus) : les cours du niveau de l'apprenant s'il y
+      en a, sinon tous (un concours peut ne viser qu'un niveau).
+    """
+    qs = Cours.objects.filter(departement=dept)
+    type_parcours = dept.parcours.type_parcours if dept.parcours_id else ""
+    if type_parcours == "formation" or dept.est_formation_metier or dept.est_formation_classique:
+        return qs
+    niveau = ((profile.niveau if profile else "") or "").strip()
+    if niveau:
+        du_niveau = qs.filter(niveau__iexact=niveau)
+        if du_niveau.exists():
+            return du_niveau
+    return qs

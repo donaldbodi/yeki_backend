@@ -62,3 +62,7 @@ from apps.formation.views.supplements import (  # noqa: F401
     CreerSupplementCoursView,
     SupprimerSupplementCoursView,
 )
+from apps.formation.views.mes_departements import (  # noqa: F401
+    MesDepartementsView,
+    MonDepartementView,
+)

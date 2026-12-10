@@ -30,7 +30,7 @@ from apps.core.schema_examples import (
 from apps.formation.cycles import lire_configuration_cycles
 from apps.formation.models import Parcours, Departement, Cours, DemandeAccesFormation
 from apps.formation.serializers import DepartementSerializer, DepartementUpdateSerializer
-from apps.formation.services import _progression_cours, _serialise_departement_detail
+from apps.formation.services import _progression_cours, _serialise_departement_detail, cours_pour_apprenant
 
 
 @extend_schema_view(
@@ -1022,12 +1022,18 @@ class ApprenantDepartementDetailView(APIView):
 
     def get(self, request, pk):
         dept = get_object_or_404(Departement, pk=pk)
-        cours_qs = Cours.objects.filter(departement=dept).select_related(
-            "enseignant_principal__user"
-        )
+        # Apprenant dans une formation ou une prépa concours : les cours de
+        # CE département selon son contexte (`cours_pour_apprenant`).
+        profile = _get_profile(request.user)
+        type_parcours = dept.parcours.type_parcours if dept.parcours else ""
+        if profile and profile.user_type == "apprenant" and type_parcours in ("formation", "prepa"):
+            cours_qs = cours_pour_apprenant(dept, profile)
+        else:
+            cours_qs = Cours.objects.filter(departement=dept)
+        cours_qs = cours_qs.select_related("enseignant_principal__user")
         prog_map = _progression_cours(request.user, cours_qs)
         return Response(
             _serialise_departement_detail(
-                dept, prog_map=prog_map, include_cours=True, user=request.user
+                dept, prog_map=prog_map, include_cours=True, user=request.user, cours_qs=cours_qs
             )
         )
