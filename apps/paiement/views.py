@@ -22,6 +22,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from apps.core.exceptions import ConflictError, PaymentRequiredError, InsufficientBalanceError
 from apps.core.models import ParametreSysteme, enregistrer_activite
 from apps.core.pagination import PaginatedListMixin
+from apps.core.services import AccesService
 from apps.formation.models import Cours, Departement
 from apps.paiement.models import (
     Paiement,
@@ -60,6 +61,7 @@ CATEGORIE_PAR_TYPE_CINETPAY = {
     "acces_departement": "formation",
     "olympiade": "olympiade",
     "abonnement_mensuel": "abonnement",
+    "abonnement_cycle": "abonnement",
     "abonnement_annuel": "abonnement",
 }
 
@@ -73,6 +75,7 @@ CATEGORIE_PAR_TYPE_PAIEMENT = {
     "recharge_wallet": "recharge",
     "abonnement_mensuel": "abonnement",
     "abonnement_annuel": "abonnement",
+    "abonnement_cycle": "abonnement",
     "olympiade": "olympiade",
     "olympiade_participation": "olympiade",
     "acces_departement": "formation",
@@ -197,6 +200,7 @@ class InitierPaiementCinetPayView(APIView):
             "acces_departement",
             "olympiade",
             "abonnement_mensuel",
+            "abonnement_cycle",
             "abonnement_annuel",
         ]
         if type_paiement not in types_valides:
@@ -211,7 +215,7 @@ class InitierPaiementCinetPayView(APIView):
         except (TypeError, ValueError):
             return Response({"detail": "Montant invalide"}, status=400)
 
-        if type_paiement in ("abonnement_mensuel", "abonnement_annuel") and not departement_id:
+        if type_paiement.startswith("abonnement_") and not departement_id:
             # Rectification : l'abonnement est désormais PAR DÉPARTEMENT —
             # aucun département à défaut à deviner.
             return Response(
@@ -407,7 +411,7 @@ class CinetPayWebhookView(APIView):
             categorie = CATEGORIE_PAR_TYPE_CINETPAY.get(type_paiement, "recharge")
             type_abonnement = None
             if categorie == "abonnement":
-                type_abonnement = "mensuel" if type_paiement == "abonnement_mensuel" else "annuel"
+                type_abonnement = type_paiement.removeprefix("abonnement_")
 
             # P9.7 : même point de finalisation que le flux manuel — split
             # 80/20 ou 30/70, déblocage département/olympiade, activation
@@ -547,26 +551,36 @@ class StatutAbonnementView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        departement_id = request.query_params.get("departement_id")
         cours_id = request.query_params.get("cours_id")
-        if not cours_id:
-            return Response({"detail": "cours_id est obligatoire."}, status=400)
-        cours = get_object_or_404(Cours, pk=cours_id)
-        departement = cours.departement
+        if departement_id:
+            departement = get_object_or_404(Departement, pk=departement_id)
+        elif cours_id:
+            departement = get_object_or_404(Cours, pk=cours_id).departement
+        else:
+            return Response({"detail": "cours_id ou departement_id est obligatoire."}, status=400)
 
         cycle = departement.cycle_en_cours()
+        cycle_est_annee = departement.cycle_est_annee
+        # Un cycle de 12 mois est une année : pas de forfait cycle distinct.
+        prix_cycle = 0 if cycle_est_annee else departement.prix_cycle
+        prix_presentiel_cycle = 0 if cycle_est_annee else departement.prix_presentiel_cycle
         reponse = {
             "departement_id": departement.id,
+            "departement_nom": departement.nom,
+            # Forfaits en ligne (seuls à débloquer la plateforme).
             "prix_mensuel": departement.prix_mensuel,
+            "prix_cycle": prix_cycle,
             "prix_annuel": departement.prix_annuel,
-            # `prix_annuel` est le prix de l'abonnement sur le cycle :
-            # libellé et dates à afficher pour cette offre.
             "libelle_abonnement_cycle": departement.libelle_abonnement_cycle(),
+            "cycle_est_annee": cycle_est_annee,
             "cycle_en_cours": cycle.en_json(),
-            # Formation hybride : abonnement aux cours en présentiel (seul,
-            # ou avec les cours en ligne). Ne débloque rien en ligne.
+            # Forfaits présentiel (seuls ou avec l'en ligne) : ne débloquent
+            # rien en ligne.
             "prix_presentiel_mensuel": departement.prix_presentiel_mensuel,
+            "prix_presentiel_cycle": prix_presentiel_cycle,
             "prix_presentiel_annuel": departement.prix_presentiel_annuel,
-            "disponible": bool(departement.prix_mensuel or departement.prix_annuel),
+            "disponible": bool(departement.prix_mensuel or prix_cycle or departement.prix_annuel),
         }
 
         try:
@@ -577,12 +591,22 @@ class StatutAbonnementView(APIView):
                     "type_abonnement": abo.type_abonnement,
                     "debut": abo.debut,
                     "fin": abo.fin,
+                    "fin_cycle": abo.fin_cycle,
                     "jours_restants": max(0, (abo.fin - timezone.now()).days),
+                    "devoirs_et_forum": AccesService.devoirs_accessibles(request.user, departement),
                 }
             )
         except AbonnementPremium.DoesNotExist:
             reponse.update(
-                {"actif": False, "type_abonnement": None, "debut": None, "fin": None, "jours_restants": 0}
+                {
+                    "actif": False,
+                    "type_abonnement": None,
+                    "debut": None,
+                    "fin": None,
+                    "fin_cycle": None,
+                    "jours_restants": 0,
+                    "devoirs_et_forum": False,
+                }
             )
         return Response(reponse)
 

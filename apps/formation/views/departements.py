@@ -135,6 +135,8 @@ class CreerDepartementView(APIView):
         prix_annuel = _i("prix_annuel")
         prix_presentiel_mensuel = _i("prix_presentiel_mensuel")
         prix_presentiel_annuel = _i("prix_presentiel_annuel")
+        prix_cycle = _i("prix_cycle")
+        prix_presentiel_cycle = _i("prix_presentiel_cycle")
         type_parc = parcours.type_parcours
 
         if type_parc == "prepa":
@@ -170,6 +172,8 @@ class CreerDepartementView(APIView):
             "prix_annuel": prix_annuel,
             "prix_presentiel_mensuel": prix_presentiel_mensuel,
             "prix_presentiel_annuel": prix_presentiel_annuel,
+            "prix_cycle": prix_cycle,
+            "prix_presentiel_cycle": prix_presentiel_cycle,
             "est_actif": True,
             "mode": _s("mode", "hybride"),
             "acces_restreint": _b("acces_restreint"),
@@ -704,6 +708,10 @@ class EnseignantCadreDepartementUpdateView(APIView):
             updates["prix_presentiel_mensuel"] = int(data["prix_presentiel_mensuel"])
         if "prix_presentiel_annuel" in data:
             updates["prix_presentiel_annuel"] = int(data["prix_presentiel_annuel"])
+        if "prix_cycle" in data:
+            updates["prix_cycle"] = int(data["prix_cycle"])
+        if "prix_presentiel_cycle" in data:
+            updates["prix_presentiel_cycle"] = int(data["prix_presentiel_cycle"])
         if "est_actif" in data:
             updates["est_actif"] = data["est_actif"]
 
@@ -726,6 +734,8 @@ class EnseignantCadreDepartementUpdateView(APIView):
                     "prix_annuel": departement.prix_annuel,
                     "prix_presentiel_mensuel": departement.prix_presentiel_mensuel,
                     "prix_presentiel_annuel": departement.prix_presentiel_annuel,
+                    "prix_cycle": departement.prix_cycle,
+                    "prix_presentiel_cycle": departement.prix_presentiel_cycle,
                     "est_actif": departement.est_actif,
                 },
             },

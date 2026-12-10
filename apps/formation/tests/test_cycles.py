@@ -93,9 +93,9 @@ def test_erreurs_configuration():
 
 
 def test_libelle_abonnement():
-    # Décision produit : toujours « Abonnement annuel », quel que soit le cycle.
-    assert libelle_abonnement_cycle(_dept(date(2027, 1, 1), 12, 1)) == "Abonnement annuel"
-    assert libelle_abonnement_cycle(_dept(date(2027, 1, 1), 4, 3)) == "Abonnement annuel"
+    # Un cycle de 12 mois est une année ; sinon, forfait cycle.
+    assert libelle_abonnement_cycle(_dept(date(2027, 1, 1), 12, 1)) == "Forfait année"
+    assert libelle_abonnement_cycle(_dept(date(2027, 1, 1), 4, 3)) == "Forfait cycle (4 mois)"
 
 
 # ── Création par l'enseignant admin ─────────────────────────────────────────
@@ -125,7 +125,7 @@ def test_creer_departement_avec_cycles(client_enseignant_admin, admin_avec_parco
         format="json",
     )
     assert response.status_code == status.HTTP_201_CREATED, response.data
-    assert response.data["libelle_abonnement_cycle"] == "Abonnement annuel"
+    assert response.data["libelle_abonnement_cycle"] == "Forfait cycle (4 mois)"
     assert len(response.data["cycles"]) == 3
     departement = Departement.objects.get(pk=response.data["id"])
     assert departement.periode == 4
@@ -177,13 +177,13 @@ def test_abonnement_annuel_dure_365_jours(departement, user_apprenant):
     assert abo.est_actif
 
 
-def _abonner(user, departement):
+def _abonner(user, departement, type_abonnement="annuel"):
     from apps.paiement.models import AbonnementPremium
 
     AbonnementPremium.objects.create(
         utilisateur=user,
         departement=departement,
-        type_abonnement="annuel",
+        type_abonnement=type_abonnement,
         actif=True,
         fin=timezone.now() + timedelta(days=365),
     )
@@ -205,10 +205,11 @@ def test_forum_ouvert_pendant_un_cycle(departement, user_apprenant):
 
 @pytest.mark.django_db
 def test_forum_ferme_hors_cycle_meme_abonne(departement, user_apprenant):
+    """Forfait mois : forum seulement pendant un cycle."""
     from apps.core.services import AccesService
     from apps.forum.models import QuestionForum
 
-    _abonner(user_apprenant, departement)
+    _abonner(user_apprenant, departement, "mensuel")
     # Un seul cycle de 3 mois, terminé il y a ~5 mois : on est entre deux cycles.
     departement.cycle_date_debut = timezone.localdate() - timedelta(days=240)
     departement.cycle_duree_mois = 3

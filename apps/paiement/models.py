@@ -20,6 +20,7 @@ class Paiement(models.Model):
     TYPE_CHOICES = [
         ("abonnement_mensuel", "Abonnement mensuel cursus"),
         ("abonnement_annuel", "Abonnement annuel cursus"),
+        ("abonnement_cycle", "Abonnement sur un cycle"),
         ("acces_departement", "Accès département (concours/formation)"),
         ("olympiade", "Participation olympiade"),
         ("olympiade_participation", "Participation apprenant à une olympiade"),
@@ -173,6 +174,7 @@ class AbonnementPremium(models.Model):
 
     TYPE_CHOICES = [
         ("mensuel", "Mensuel"),
+        ("cycle", "Cycle"),
         ("annuel", "Annuel"),
     ]
     TARIFS = {"mensuel": 1500, "annuel": 13000}
@@ -195,6 +197,9 @@ class AbonnementPremium(models.Model):
     debut = models.DateTimeField(auto_now_add=True)
     fin = models.DateTimeField()
     paiement = models.ForeignKey(Paiement, on_delete=models.SET_NULL, null=True, blank=True)
+    # Forfait cycle : fin du cycle payé. Les contenus restent ouverts jusqu'à
+    # `fin` (365 jours) ; forum et devoirs seulement jusqu'à `fin_cycle`.
+    fin_cycle = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = "yeki_abonnementpremium"

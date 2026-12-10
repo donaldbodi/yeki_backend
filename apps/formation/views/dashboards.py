@@ -213,6 +213,8 @@ class EnseignantCadreDashboardView(APIView):
                 "prix_annuel": dept.prix_annuel,
                 "prix_presentiel_mensuel": dept.prix_presentiel_mensuel,
                 "prix_presentiel_annuel": dept.prix_presentiel_annuel,
+                "prix_cycle": dept.prix_cycle,
+                "prix_presentiel_cycle": dept.prix_presentiel_cycle,
                 "demandes_acces": demandes_acces,
                 # Statistiques
                 "nb_cours": cours_qs.count(),

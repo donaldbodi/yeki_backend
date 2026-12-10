@@ -131,6 +131,7 @@ def _serialise_departement_detail(dept, prog_map=None, include_cours=False, user
         "prix": dept.prix,
         "prix_mensuel": dept.prix_mensuel,
         "prix_annuel": dept.prix_annuel,
+        "prix_cycle": 0 if dept.cycle_est_annee else dept.prix_cycle,
         "prix_presentiel": dept.prix_presentiel,  # ✅ Ajout
         "type": dept.type_departement,
         "parcours_id": dept.parcours_id,

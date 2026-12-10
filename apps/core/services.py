@@ -44,36 +44,68 @@ class AccesService:
         return bool(profile) and profile.user_type == "apprenant"
 
     @staticmethod
-    def est_premium(user, departement=None) -> bool:
-        """Vrai si l'utilisateur a un AbonnementPremium actif — dans
-        `departement` précisément si fourni, dans N'IMPORTE LEQUEL sinon
-        (filet de sécurité pour le contenu sans département résolvable)."""
-        if not getattr(user, "is_authenticated", False):
-            return False
+    def _abonnements_actifs(user, departement=None):
         from apps.paiement.models import AbonnementPremium
 
+        if not getattr(user, "is_authenticated", False):
+            return AbonnementPremium.objects.none()
         qs = AbonnementPremium.objects.filter(
             utilisateur=user, actif=True, fin__gt=timezone.now()
-        )
+        ).select_related("departement")
         if departement is not None:
             qs = qs.filter(departement=departement)
-        return qs.exists()
+        return qs
+
+    @classmethod
+    def est_premium(cls, user, departement=None) -> bool:
+        """Vrai si l'utilisateur a un AbonnementPremium actif — dans
+        `departement` précisément si fourni, dans N'IMPORTE LEQUEL sinon
+        (filet de sécurité pour le contenu sans département résolvable).
+        Donne les contenus pédagogiques (vidéos, exercices, suppléments)."""
+        return cls._abonnements_actifs(user, departement).exists()
+
+    @staticmethod
+    def _cycle_paye_en_cours(abo) -> bool:
+        """Forfait cycle : vrai jusqu'à la fin du cycle payé."""
+        return abo.fin_cycle is None or timezone.now() < abo.fin_cycle
 
     @classmethod
     def forum_accessible(cls, user, departement=None) -> bool:
         """
-        Forum : abonné Premium (mensuel ou annuel) ET pendant un cycle du
-        département — fermé entre deux cycles et hors des dates des cycles
-        (décision produit). Sans département connu, ou pour un département
-        créé avant les cycles, seul l'abonnement compte.
+        Forum, selon le forfait en ligne (décision produit, voir
+        `apps/formation/cycles.py`) :
+        - année : ouvert pendant les 365 jours, même entre deux cycles ;
+        - cycle : ouvert jusqu'à la fin du cycle payé ;
+        - mois : ouvert seulement pendant un cycle du département.
+        Sans département connu, ou pour un département créé avant les
+        cycles, le forfait mois suffit.
         """
-        if not cls.est_premium(user, departement):
-            return False
-        if departement is None or departement.cycle_date_debut is None:
-            return True
         from apps.formation.cycles import est_dans_un_cycle
 
-        return est_dans_un_cycle(departement)
+        for abo in cls._abonnements_actifs(user, departement):
+            if abo.type_abonnement == "annuel":
+                return True
+            if abo.type_abonnement == "cycle":
+                if cls._cycle_paye_en_cours(abo):
+                    return True
+                continue
+            dept = abo.departement
+            if dept is None or dept.cycle_date_debut is None or est_dans_un_cycle(dept):
+                return True
+        return False
+
+    @classmethod
+    def devoirs_accessibles(cls, user, departement=None) -> bool:
+        """
+        Devoirs (les recevoir, les voir, les soumettre) : forfait mois ou
+        année en cours, ou forfait cycle jusqu'à la fin du cycle payé.
+        Après son cycle, l'apprenant garde les contenus mais plus les
+        devoirs, sauf nouveau paiement.
+        """
+        return any(
+            abo.type_abonnement != "cycle" or cls._cycle_paye_en_cours(abo)
+            for abo in cls._abonnements_actifs(user, departement)
+        )
 
     @staticmethod
     def _resoudre_departement(objet):
@@ -124,6 +156,8 @@ class AccesService:
             return True
         if cls._est_ou_est_classe(objet, QuestionForum):
             return cls.forum_accessible(user, departement)
+        if cls._est_ou_est_classe(objet, Devoir):
+            return cls.devoirs_accessibles(user, departement or cls._resoudre_departement(objet))
         if cls.est_premium(user, departement or cls._resoudre_departement(objet)):
             return True
 
@@ -178,6 +212,8 @@ class AccesService:
             return True
         if cls._est_ou_est_classe(objet, QuestionForum):
             return cls.forum_accessible(user, departement)
+        if cls._est_ou_est_classe(objet, Devoir):
+            return cls.devoirs_accessibles(user, departement or cls._resoudre_departement(objet))
 
         if cls.est_premium(user, departement or cls._resoudre_departement(objet)):
             return True

@@ -104,6 +104,9 @@ def finaliser_paiement(
             type_abonnement = (
                 "annuel" if departement.prix_annuel and montant >= departement.prix_annuel else "mensuel"
             )
+        # Un cycle de 12 mois est une année : forfait cycle = forfait année.
+        if type_abonnement == "cycle" and departement.cycle_est_annee:
+            type_abonnement = "annuel"
         type_paiement_trace = f"abonnement_{type_abonnement}"
 
     elif categorie == "olympiade":
@@ -167,24 +170,56 @@ def finaliser_paiement(
         # WalletRechargerView._google_play (apps/paiement/views.py),
         # désormais scopé par département (unique_together utilisateur+
         # departement).
-        # Mensuel : 30 jours. Annuel (prix du cycle) : 365 jours à partir du
-        # paiement, Premium complet du département ; seul le forum est en
-        # plus limité aux dates des cycles (AccesService.forum_accessible).
-        jours = 30 if type_abonnement == "mensuel" else 365
-        fin = timezone.now() + timedelta(days=jours)
-        try:
-            abo = AbonnementPremium.objects.get(utilisateur=user_apprenant, departement=departement)
-            abo.renouveler(type_abonnement, fin=fin)
-            abo.paiement = paiement
-            abo.save()
-        except AbonnementPremium.DoesNotExist:
-            AbonnementPremium.objects.create(
-                utilisateur=user_apprenant,
-                departement=departement,
-                type_abonnement=type_abonnement,
-                actif=True,
-                fin=fin,
-                paiement=paiement,
-            )
+        activer_abonnement(user_apprenant, departement, type_abonnement, paiement=paiement)
 
     return paiement
+
+
+def activer_abonnement(user, departement, type_abonnement: str, paiement=None) -> AbonnementPremium:
+    """
+    Active (ou prolonge) le forfait en ligne de `user` dans `departement`
+    (voir `apps/formation/cycles.py`) :
+    - mois : 30 jours ;
+    - cycle : contenus 365 jours, forum et devoirs jusqu'à la fin du cycle
+      payé (`fin_cycle`) — le cycle en cours, ou le suivant entre deux
+      cycles ;
+    - année : tout pendant 365 jours.
+    Un nouveau paiement ne raccourcit jamais un accès déjà acquis, et un
+    forfait année encore en cours n'est pas remplacé par un forfait plus
+    restreint.
+    """
+    from apps.formation.cycles import cycle_pour
+
+    maintenant = timezone.now()
+    if type_abonnement == "cycle" and departement.cycle_est_annee:
+        type_abonnement = "annuel"
+    jours = 30 if type_abonnement == "mensuel" else 365
+    fin = maintenant + timedelta(days=jours)
+    fin_cycle = cycle_pour(departement, maintenant).fin_dt if type_abonnement == "cycle" else None
+
+    abo = AbonnementPremium.objects.filter(utilisateur=user, departement=departement).first()
+    if abo is None:
+        return AbonnementPremium.objects.create(
+            utilisateur=user,
+            departement=departement,
+            type_abonnement=type_abonnement,
+            actif=True,
+            fin=fin,
+            fin_cycle=fin_cycle,
+            paiement=paiement,
+        )
+
+    en_cours = abo.est_actif
+    if en_cours and abo.type_abonnement == "annuel" and type_abonnement != "annuel":
+        type_abonnement = "annuel"  # l'année en cours couvre déjà tout
+        fin_cycle = None
+    if en_cours and abo.fin > fin:
+        fin = abo.fin
+    abo.type_abonnement = type_abonnement
+    abo.fin = fin
+    abo.fin_cycle = fin_cycle
+    abo.actif = True
+    if paiement is not None:
+        abo.paiement = paiement
+    abo.save()
+    return abo

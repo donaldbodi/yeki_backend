@@ -238,6 +238,13 @@ class Departement(models.Model):
 
         return libelle_abonnement_cycle(self)
 
+    @property
+    def cycle_est_annee(self) -> bool:
+        """Un cycle de 12 mois est une année : forfait cycle = forfait année."""
+        from apps.formation.cycles import configuration
+
+        return configuration(self)[1] >= 12
+
     # ── CHAMPS PRÉPA CONCOURS ──────────────────────────────────────
     # Activés quand parcours.type_parcours == 'prepa'
     est_prepa_concours = models.BooleanField(
@@ -331,17 +338,23 @@ class Departement(models.Model):
     prix_mensuel = models.PositiveIntegerField(
         default=0, help_text="Prix abonnement mensuel en ligne (FCFA)"
     )
-    # Prix de l'abonnement « sur le cycle » (nom historique conservé : le
-    # type d'abonnement correspondant reste `annuel` en base), affiché
-    # « Abonnement annuel ».
+    # Trois forfaits en ligne (seuls à débloquer la plateforme) : mois, cycle
+    # et année. Un cycle de 12 mois est une année : seul `prix_annuel` compte
+    # alors (voir `Departement.cycle_est_annee`).
     prix_annuel = models.PositiveIntegerField(
-        default=0, help_text="Prix de l'abonnement sur le cycle, en ligne (FCFA)"
+        default=0, help_text="Prix du forfait année, en ligne (FCFA)"
+    )
+    prix_cycle = models.PositiveIntegerField(
+        default=0, blank=True, help_text="Prix du forfait cycle, en ligne (FCFA)"
     )
     prix_presentiel_mensuel = models.PositiveIntegerField(
-        default=0, blank=True, help_text="Supplément présentiel mensuel, facultatif (FCFA)"
+        default=0, blank=True, help_text="Forfait présentiel par mois, facultatif (FCFA)"
     )
     prix_presentiel_annuel = models.PositiveIntegerField(
-        default=0, blank=True, help_text="Supplément présentiel annuel, facultatif (FCFA)"
+        default=0, blank=True, help_text="Forfait présentiel par an, facultatif (FCFA)"
+    )
+    prix_presentiel_cycle = models.PositiveIntegerField(
+        default=0, blank=True, help_text="Forfait présentiel par cycle, facultatif (FCFA)"
     )
 
     @property
@@ -420,7 +433,7 @@ class Departement(models.Model):
 # tarification Premium par département) — pas aux présentiels facultatifs,
 # qui ne pilotent ni "Offre gratuite" ni "Promotion" (voir
 # Departement.label_catalogue).
-CHAMPS_PRIX_HISTORISES = ["prix", "prix_presentiel", "prix_mensuel", "prix_annuel"]
+CHAMPS_PRIX_HISTORISES = ["prix", "prix_presentiel", "prix_mensuel", "prix_cycle", "prix_annuel"]
 
 
 class HistoriquePrixDepartement(models.Model):

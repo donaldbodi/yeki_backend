@@ -12,11 +12,17 @@ Les dates de chaque cycle s'en déduisent ; aucune n'est stockée. Une fois
 l'année écoulée, les mêmes cycles recommencent automatiquement, décalés de
 12 mois (décision produit : reprise automatique).
 
-Abonnements (décision produit) : l'« Abonnement annuel » (type `annuel`,
-prix `Departement.prix_annuel`, le prix d'un cycle) donne le Premium du
-département pendant 365 jours à partir du paiement ; le mensuel, 30 jours.
-Le forum n'est en plus ouvert que pendant un cycle (`est_dans_un_cycle`,
-voir `AccesService.forum_accessible`).
+Forfaits en ligne (décision produit), seuls à débloquer la plateforme :
+- mois (`mensuel`, `prix_mensuel`) : 30 jours ; forum seulement pendant un
+  cycle ;
+- cycle (`cycle`, `prix_cycle`) : contenus pédagogiques 365 jours ; forum et
+  devoirs (réception, soumission) seulement jusqu'à la fin du cycle payé
+  (`AbonnementPremium.fin_cycle`) ;
+- année (`annuel`, `prix_annuel`) : tout pendant 365 jours, sans
+  interruption entre deux cycles.
+Un cycle de 12 mois est une année : le forfait cycle est alors le forfait
+année. Les forfaits présentiel (mois, cycle, année) ne débloquent rien en
+ligne. Voir `AccesService`.
 
 Le classement est remis à zéro à la fin de chaque cycle : la période de
 classement suit les cycles.
@@ -219,5 +225,9 @@ def lire_configuration_cycles(donnees) -> tuple[dict, list[str]]:
 
 
 def libelle_abonnement_cycle(departement) -> str:
-    """Nom de l'offre payée au prix du cycle : toujours « Abonnement annuel » (décision produit)."""
-    return "Abonnement annuel"
+    """Nom du forfait cycle : « Forfait cycle (N mois) », ou « Forfait année »
+    quand le cycle dure 12 mois (cycle = année)."""
+    duree = configuration(departement)[1]
+    if duree >= 12:
+        return "Forfait année"
+    return f"Forfait cycle ({duree} mois)"

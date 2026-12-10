@@ -49,10 +49,25 @@ def _notifier_devoir_publie(sender, instance, created, **kwargs):
     if cours is None:
         return
 
+    from apps.core.services import AccesService
+    from apps.paiement.models import AbonnementPremium
+
+    departement = cours.departement
     apprenants = Profile.objects.filter(
-        user_type="apprenant", cursus=cours.departement.parcours.nom, is_active=True
+        user_type="apprenant", cursus=departement.parcours.nom, is_active=True
     ).select_related("user")
+    # Forfait cycle terminé : l'apprenant garde les contenus mais ne reçoit
+    # plus les devoirs, jusqu'à un nouveau paiement.
+    cycle_termine = {
+        abo.utilisateur_id
+        for abo in AbonnementPremium.objects.filter(
+            departement=departement, type_abonnement="cycle", utilisateur__profile__in=apprenants
+        )
+        if not AccesService.devoirs_accessibles(abo.utilisateur, departement)
+    }
     for apprenant in apprenants:
+        if apprenant.user_id in cycle_termine:
+            continue
         creer_notification(
             utilisateur=apprenant.user,
             type_notif="devoir",
