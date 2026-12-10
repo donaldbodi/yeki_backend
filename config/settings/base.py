@@ -41,6 +41,8 @@ CORS_ALLOWED_ORIGINS = [
     "http://localhost:64940",
     "https://yeki-84b1a.web.app",
     "https://yeki-84b1a.firebaseapp.com",
+    "https://app.yekigroupe.com",
+    "https://yekigroupe.com",
 ]
 
 # Application definition
@@ -265,14 +267,25 @@ CACHES = {
 }
 
 
-# ── Email (Gmail SMTP) ──────────────────────────────────────────────────────
+# ── Email (SMTP OVH, adresse pro @yekigroupe.com) ───────────────────────────
+# Gmail refuse toute authentification SMTP depuis l'IP du VPS OVH (connexion
+# coupée dès AUTH, même avec de faux identifiants) : les emails partent donc
+# par le serveur de messagerie OVH du domaine. Tout reste surchargeable par
+# variable d'environnement (EMAIL_HOST, EMAIL_PORT, EMAIL_USE_SSL…).
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
-EMAIL_HOST = "smtp.gmail.com"
-EMAIL_PORT = 587
-EMAIL_USE_TLS = True
+EMAIL_HOST = env("EMAIL_HOST", default="ssl0.ovh.net")
+EMAIL_PORT = env.int("EMAIL_PORT", default=465)
+EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=EMAIL_PORT == 465)
+EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=not EMAIL_USE_SSL)
+EMAIL_TIMEOUT = 20
 EMAIL_HOST_USER = env("EMAIL_HOST_USER")
-EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD")  # mot de passe d'application Gmail
-DEFAULT_FROM_EMAIL = EMAIL_HOST_USER
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD")
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default=f"Yéki <{EMAIL_HOST_USER}>")
+SERVER_EMAIL = DEFAULT_FROM_EMAIL
+
+# Jeton « google-site-verification » de la Search Console, inséré en balise
+# meta sur la page d'accueil ; vide = pas de balise (validation alors par DNS).
+GOOGLE_SITE_VERIFICATION = env("GOOGLE_SITE_VERIFICATION", default="")
 
 
 # ── CinetPay (paiement) ──────────────────────────────────────────────────────

@@ -1,9 +1,27 @@
-# Certificat HTTPS automatique et renouvelé par Caddy. `reverse_proxy` gère
+# Certificats HTTPS automatiques et renouvelés par Caddy. `reverse_proxy` gère
 # nativement l'upgrade WebSocket et transmet X-Forwarded-Proto/For à Daphne.
 # Pas de directive `log` : les journaux d'accès de Caddy contiennent les en-têtes
 # de requête, dont Sec-WebSocket-Protocol, qui porte le jeton du forum.
+#
+# Domaine yekigroupe.com (DNS chez OVH, enregistrements A vers ce VPS) :
+#   yekigroupe.com      → site vitrine + API (Django)
+#   api.yekigroupe.com  → API (Django)
+#   www.yekigroupe.com  → redirection permanente vers yekigroupe.com
+#   app.yekigroupe.com  → Yéki Web (build Flutter publié sur Firebase Hosting)
+# {$DOMAIN} (sslip.io) reste servi : les versions installées de l'app l'utilisent.
 
-{$DOMAIN} {
-	encode gzip
+{$DOMAIN}, yekigroupe.com, api.yekigroupe.com {
+	encode zstd gzip
 	reverse_proxy web:8000
+}
+
+www.yekigroupe.com {
+	redir https://yekigroupe.com{uri} permanent
+}
+
+app.yekigroupe.com {
+	encode zstd gzip
+	reverse_proxy https://yeki-84b1a.web.app {
+		header_up Host yeki-84b1a.web.app
+	}
 }

@@ -1,4 +1,9 @@
+from datetime import date
+
+from django.conf import settings
+from django.http import HttpResponse
 from django.shortcuts import render
+from django.templatetags.static import static
 
 from rest_framework import status
 from rest_framework.views import APIView
@@ -28,8 +33,65 @@ from apps.core.schema_examples import (
 )
 
 
+# ── Site vitrine (yekigroupe.com) et référencement ─────────────────────────
+DOMAINE_PRINCIPAL = "yekigroupe.com"
+URL_SITE = f"https://{DOMAINE_PRINCIPAL}"
+URL_YEKI_WEB = "https://app.yekigroupe.com"
+# Hors du domaine principal (ex. adresse technique sslip.io), l'adresse
+# Firebase d'origine de Yéki Web reste toujours joignable.
+URL_YEKI_WEB_SECOURS = "https://yeki-84b1a.web.app"
+APK_PAR_DEFAUT = "app/yeki-v.1.0.3.apk"
+
+
+def _hote(request) -> str:
+    return request.get_host().split(":")[0].lower()
+
+
 def landing(request):
-    return render(request, "landing-page.html")
+    version = (
+        AppVersion.objects.filter(platform="android", is_active=True)
+        .order_by("-version_code")
+        .first()
+    )
+    apk_url = (version.download_url if version else "") or static(APK_PAR_DEFAUT)
+    sur_domaine = _hote(request) in (DOMAINE_PRINCIPAL, f"www.{DOMAINE_PRINCIPAL}")
+    contexte = {
+        "url_site": URL_SITE,
+        "url_yeki_web": URL_YEKI_WEB if sur_domaine else URL_YEKI_WEB_SECOURS,
+        "apk_url": apk_url,
+        "apk_url_absolu": apk_url if apk_url.startswith("http") else f"{URL_SITE}{apk_url}",
+        "version_android": (version.version_name if version else "") or "v1.0.3",
+        "google_site_verification": settings.GOOGLE_SITE_VERIFICATION,
+    }
+    return render(request, "landing-page.html", contexte)
+
+
+def robots_txt(request):
+    # Seul le domaine principal est indexable : l'adresse technique (sslip.io)
+    # et le sous-domaine API ne doivent pas concurrencer yekigroupe.com.
+    if _hote(request) == DOMAINE_PRINCIPAL:
+        lignes = [
+            "User-agent: *",
+            "Allow: /",
+            "Disallow: /api/",
+            "Disallow: /admin/",
+            "",
+            f"Sitemap: {URL_SITE}/sitemap.xml",
+        ]
+    else:
+        lignes = ["User-agent: *", "Disallow: /"]
+    return HttpResponse("\n".join(lignes) + "\n", content_type="text/plain; charset=utf-8")
+
+
+def sitemap_xml(request):
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        f"  <url><loc>{URL_SITE}/</loc><lastmod>{date.today().isoformat()}</lastmod>"
+        "<changefreq>weekly</changefreq><priority>1.0</priority></url>\n"
+        "</urlset>\n"
+    )
+    return HttpResponse(xml, content_type="application/xml; charset=utf-8")
 
 
 @extend_schema_view(

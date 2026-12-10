@@ -25,7 +25,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      ALLOWED_HOSTS: ${DOMAIN}
+      ALLOWED_HOSTS: ${DOMAIN},yekigroupe.com,api.yekigroupe.com,www.yekigroupe.com
       DOMAIN: ${DOMAIN}
       DATABASE_URL: postgres://yeki:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}@db:5432/yeki
       REDIS_URL: redis://redis:6379/0

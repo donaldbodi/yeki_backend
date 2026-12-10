@@ -1,327 +1,377 @@
-<!-- templates/landing-page.html -->
-
-{% load static %}
-<!DOCTYPE html>
+{% load static %}<!DOCTYPE html>
 <html lang="fr">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
-  <meta name="description" content="Yéki — La plateforme e-learning qui transforme ta façon d'apprendre. Cours interactifs, concours, olympiades, suivi personnalisé. Conçu pour l'Afrique.">
-  <meta name="theme-color" content="#0d1b2a">
-  <title>Yéki — Apprendre sans limites</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Yéki — Le réseau social éducatif · Yéki Groupe</title>
+  <meta name="description" content="Yéki (Yéki Groupe, yekigroupe.com) est le réseau social éducatif d'Afrique francophone : cours, devoirs corrigés, prépa concours (BEPC, BAC, grandes écoles), olympiades, forum d'entraide et répétiteurs. Application Android gratuite et Yéki Web.">
+  <meta name="keywords" content="Yéki, Yeki, Yéki Groupe, YekiGroupe, yekigroupe, réseau social éducatif, plateforme éducative, e-learning Cameroun, cours en ligne, prépa concours, BEPC, BAC, olympiades, répétiteurs, Afrique francophone">
+  <meta name="author" content="Yéki Groupe">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="{{ url_site }}/">
+  <meta name="theme-color" content="#0B1B2B">
+  {% if google_site_verification %}<meta name="google-site-verification" content="{{ google_site_verification }}">{% endif %}
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Yéki">
+  <meta property="og:locale" content="fr_FR">
+  <meta property="og:url" content="{{ url_site }}/">
+  <meta property="og:title" content="Yéki — Le réseau social éducatif">
+  <meta property="og:description" content="Cours, devoirs corrigés, prépa concours, olympiades et entraide : apprenez avec Yéki, sur mobile et sur le web.">
+  <meta property="og:image" content="{{ url_site }}{% static 'img/yeki-icon-512.png' %}">
+  <meta property="og:image:alt" content="Logo Yéki">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Yéki — Le réseau social éducatif">
+  <meta name="twitter:description" content="Cours, prépa concours, olympiades et entraide, sur mobile et sur le web.">
+  <meta name="twitter:image" content="{{ url_site }}{% static 'img/yeki-icon-512.png' %}">
+
+  <link rel="icon" type="image/png" href="{% static 'img/favicon.png' %}">
+  <link rel="apple-touch-icon" href="{% static 'img/apple-touch-icon.png' %}">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'css/vitrine.css' %}">
 
-  <link rel="stylesheet" href="{% static 'css/style.css' %}">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": "{{ url_site }}/#organisation",
+        "name": "Yéki Groupe",
+        "alternateName": ["Yéki", "Yeki", "YekiGroupe", "Yeki Groupe", "yekigroupe"],
+        "url": "{{ url_site }}/",
+        "logo": "{{ url_site }}{% static 'img/yeki-icon-512.png' %}",
+        "email": "contact@yekigroupe.com",
+        "description": "Yéki Groupe conçoit Yéki, le réseau social éducatif d'Afrique francophone.",
+        "areaServed": "Afrique francophone"
+      },
+      {
+        "@type": "WebSite",
+        "@id": "{{ url_site }}/#site",
+        "url": "{{ url_site }}/",
+        "name": "Yéki",
+        "alternateName": ["Yeki", "Yéki Groupe", "yekigroupe"],
+        "inLanguage": "fr",
+        "publisher": {"@id": "{{ url_site }}/#organisation"}
+      },
+      {
+        "@type": "MobileApplication",
+        "name": "Yéki",
+        "operatingSystem": "Android 6.0+",
+        "applicationCategory": "EducationalApplication",
+        "description": "Le réseau social éducatif : cours, devoirs corrigés, prépa concours, olympiades, forum et répétiteurs.",
+        "softwareVersion": "{{ version_android }}",
+        "downloadUrl": "{{ apk_url_absolu }}",
+        "offers": {"@type": "Offer", "price": "0", "priceCurrency": "XAF"},
+        "publisher": {"@id": "{{ url_site }}/#organisation"}
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {"@type": "Question", "name": "Qu'est-ce que Yéki ?", "acceptedAnswer": {"@type": "Answer", "text": "Yéki est le réseau social éducatif conçu par Yéki Groupe : on y suit des cours, on rend ses devoirs, on prépare ses concours, on participe aux olympiades et on s'entraide sur le forum."}},
+          {"@type": "Question", "name": "Yéki est-il gratuit ?", "acceptedAnswer": {"@type": "Answer", "text": "L'inscription et l'application sont gratuites. Des forfaits (mois, cycle ou année) débloquent l'ensemble des cours d'un département, payables par Mobile Money."}},
+          {"@type": "Question", "name": "Puis-je utiliser Yéki sur ordinateur ?", "acceptedAnswer": {"@type": "Answer", "text": "Oui : Yéki Web s'ouvre en un clic depuis le navigateur, sans installation, avec le même compte que l'application mobile."}},
+          {"@type": "Question", "name": "Comment installer l'application Yéki ?", "acceptedAnswer": {"@type": "Answer", "text": "Téléchargez l'application Android depuis yekigroupe.com puis ouvrez le fichier pour l'installer. Elle fonctionne sur Android 6.0 et versions ultérieures."}}
+        ]
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
+<a class="saut" href="#contenu">Aller au contenu</a>
 
-<!-- Navigation -->
-<nav class="navbar" id="navbar">
-  <div class="nav-container">
-    <a href="/" class="logo">Yéki<span>.</span></a>
-    <div class="nav-links">
-      <a href="#features">Fonctionnalités</a>
-      <a href="#about">À propos</a>
-      <a href="/repetiteurs/">Répétiteurs</a>
-      <a href="#download">Télécharger</a>
+<header class="nav" id="nav">
+  <div class="conteneur nav__ligne">
+    <a href="/" class="marque" aria-label="Yéki, accueil">
+      <img src="{% static 'img/yeki_logo_icon_transparent.png' %}" alt="" width="40" height="40">
+      <span>Yéki</span>
+    </a>
+    <nav class="nav__liens" aria-label="Navigation principale">
+      <a href="#entreprise">L'entreprise</a>
+      <a href="#produits">Nos produits</a>
+      <a href="#application">L'application</a>
       <a href="#faq">FAQ</a>
-      <a href="/web-login/" class="btn-web" id="webLoginBtn">
-        <i class="fas fa-globe"></i> Version Web
-      </a>
-      <a href="#" class="btn-download" id="downloadBtn">
-        <i class="fas fa-download"></i> Télécharger
-      </a>
+    </nav>
+    <div class="nav__actions">
+      <a class="bouton bouton--verre" href="{{ url_yeki_web }}">Ouvrir Yéki Web</a>
+      <a class="bouton bouton--accent" href="{{ apk_url }}" download>Télécharger</a>
     </div>
-    <div class="burger" id="burger">
-      <span></span><span></span><span></span>
-    </div>
+    <button class="burger" id="burger" aria-label="Ouvrir le menu" aria-expanded="false" aria-controls="menu-mobile"><span></span><span></span></button>
   </div>
-</nav>
+  <div class="menu-mobile" id="menu-mobile" hidden>
+    <a href="#entreprise">L'entreprise</a>
+    <a href="#produits">Nos produits</a>
+    <a href="#application">L'application</a>
+    <a href="#faq">FAQ</a>
+    <a class="bouton bouton--verre" href="{{ url_yeki_web }}">Ouvrir Yéki Web</a>
+    <a class="bouton bouton--accent" href="{{ apk_url }}" download>Télécharger l'application</a>
+  </div>
+</header>
 
-<!-- Mobile Menu -->
-<div class="mobile-menu" id="mobileMenu">
-  <a href="#features">Fonctionnalités</a>
-  <a href="#about">À propos</a>
-  <a href="/repetiteurs/">Répétiteurs</a>
-  <a href="#download">Télécharger</a>
-  <a href="#faq">FAQ</a>
-  <a href="/web-login/" class="btn-web-mobile" style="background:rgba(40,132,160,0.15);text-align:center;border-radius:30px;margin-top:10px">
-    <i class="fas fa-globe"></i> Version Web
-  </a>
-  <a href="#" class="btn-download-mobile" id="mobileDownloadBtn" style="text-align:center">
-    <i class="fas fa-download"></i> Télécharger l'application
-  </a>
-</div>
+<main id="contenu">
 
-<!-- Hero Section -->
-<section class="hero">
-  <div class="container">
-    <div class="hero-grid">
-      <div>
-        <div class="hero-badge">
-          <i class="fas fa-bolt"></i> Plateforme e-learning africaine
-        </div>
-        <h1 class="hero-title">
-          Apprends, progresse et<br><span>réussis</span> avec Yéki
-        </h1>
-        <p class="hero-text">
-          La plateforme qui t'aide à préparer tes concours, maîtriser tes cours 
-          et te mesurer à tes camarades — avec des enseignants experts et un suivi en temps réel.
-        </p>
-        <div class="hero-buttons">
-          <a href="#" class="btn btn-primary" id="heroDownloadBtn">
-            <i class="fas fa-download"></i> Télécharger gratuitement
+  <!-- ═══ HÉROS ═══ -->
+  <section class="heros">
+    <div class="aurore" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="grille-fond" aria-hidden="true"></div>
+    <div class="conteneur heros__grille">
+      <div class="heros__texte">
+        <p class="pastille"><span class="point"></span> Yéki Groupe · EdTech conçue au Cameroun</p>
+        <h1>Le <span class="degrade">réseau social éducatif</span> qui fait réussir.</h1>
+        <p class="heros__sous">Cours, devoirs corrigés, prépa concours, olympiades et entraide entre élèves et enseignants : avec <strong>Yéki</strong>, toute l'école tient dans votre poche.</p>
+        <div class="heros__ctas">
+          <a class="bouton bouton--accent bouton--xl" href="{{ apk_url }}" download>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.6 9.48l1.84-3.18a.4.4 0 0 0-.69-.4l-1.86 3.22A11.4 11.4 0 0 0 12 8.1c-1.77 0-3.4.37-4.89 1.02L5.25 5.9a.4.4 0 0 0-.69.4L6.4 9.48A10.8 10.8 0 0 0 1 18h22a10.8 10.8 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"/></svg>
+            Télécharger pour Android
           </a>
-          <a href="#features" class="btn btn-secondary">
-            Découvrir <i class="fas fa-arrow-right"></i>
+          <a class="bouton bouton--verre bouton--xl" href="{{ url_yeki_web }}">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.93 6h-2.95a15.7 15.7 0 0 0-1.38-3.56A8.03 8.03 0 0 1 18.93 8zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14a8.2 8.2 0 0 1 0-4h3.38a16.5 16.5 0 0 0 0 4H4.26zm.81 2h2.95c.32 1.25.78 2.45 1.38 3.56A7.99 7.99 0 0 1 5.07 16zm2.95-8H5.07a7.99 7.99 0 0 1 4.33-3.56A15.7 15.7 0 0 0 8.02 8zM12 19.96A14.1 14.1 0 0 1 10.09 16h3.82A14.1 14.1 0 0 1 12 19.96zM14.34 14H9.66a14.7 14.7 0 0 1 0-4h4.68a14.7 14.7 0 0 1 0 4zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95a8.03 8.03 0 0 1-4.33 3.56zM16.36 14a16.5 16.5 0 0 0 0-4h3.38a8.2 8.2 0 0 1 0 4h-3.38z"/></svg>
+            Ouvrir Yéki Web
           </a>
         </div>
-        <div class="hero-stats">
-          <div class="stat">
-            <div class="stat-number"><span class="counter" data-target="5000">0</span>+</div>
-            <div class="stat-label">Apprenants actifs</div>
-          </div>
-          <div class="stat">
-            <div class="stat-number"><span class="counter" data-target="120">0</span>+</div>
-            <div class="stat-label">Cours disponibles</div>
-          </div>
-          <div class="stat">
-            <div class="stat-number"><span class="counter" data-target="98">0</span>%</div>
-            <div class="stat-label">Satisfaction</div>
-          </div>
-        </div>
-        <div class="version-badge">
-          Version actuelle : <span id="appVersion">v1.0.3</span> · Android 6.0+ · Gratuit
-        </div>
+        <ul class="heros__garanties">
+          <li>Gratuit</li><li>Android 6.0+</li><li>Aussi sur ordinateur, sans installation</li>
+        </ul>
       </div>
-      <div class="mockup">
-        <div class="mockup-phone">
-          <div class="mockup-screen">
-            <div class="mockup-header">
-              <div style="width: 100px; height: 8px; background: rgba(255,255,255,0.1); border-radius: 4px;"></div>
+
+      <div class="heros__visuel" aria-hidden="true">
+        <div class="halo"></div>
+        <div class="telephone" data-incline>
+          <div class="telephone__ecran">
+            <div class="ecran__barre"><span>9:41</span><span class="ecran__icones"><i></i><i></i><i></i></span></div>
+            <div class="ecran__entete">
+              <div><small>Bonjour,</small><b>Awa 👋</b></div>
+              <img src="{% static 'img/yeki_logo_icon_transparent.png' %}" alt="" width="34" height="34">
             </div>
-            <div class="mockup-content">
-              <div class="mockup-card">
-                <div style="width: 60px; height: 60px; background: rgba(40,132,160,0.2); border-radius: 12px;"></div>
-                <div style="margin-top: 8px;">
-                  <div style="width: 80%; height: 8px; background: rgba(255,255,255,0.1); border-radius: 4px;"></div>
-                  <div style="width: 60%; height: 6px; background: rgba(255,255,255,0.05); border-radius: 4px; margin-top: 6px;"></div>
-                </div>
-              </div>
-              <div class="mockup-card">
-                <div style="width: 60px; height: 60px; background: rgba(224,157,58,0.2); border-radius: 12px;"></div>
-                <div style="margin-top: 8px;">
-                  <div style="width: 70%; height: 8px; background: rgba(255,255,255,0.1); border-radius: 4px;"></div>
-                  <div style="width: 50%; height: 6px; background: rgba(255,255,255,0.05); border-radius: 4px; margin-top: 6px;"></div>
-                </div>
-              </div>
+            <div class="carte-progres">
+              <div class="anneau" style="--p:68"><span>68%</span></div>
+              <div><b>Prépa BAC · Maths</b><small>12 leçons sur 18 terminées</small></div>
             </div>
+            <p class="ecran__titre">Continuer</p>
+            <div class="mini-cours"><span class="pastille-cours bleu">∑</span><div><b>Suites numériques</b><small>Leçon 4 · 12 min</small></div></div>
+            <div class="mini-cours"><span class="pastille-cours or">⚗</span><div><b>Chimie organique</b><small>Devoir à rendre demain</small></div></div>
+            <div class="mini-cours"><span class="pastille-cours vert">✎</span><div><b>Dissertation</b><small>Corrigé disponible</small></div></div>
+            <div class="ecran__onglets"><i class="actif"></i><i></i><i></i><i></i></div>
+          </div>
+        </div>
+        <div class="bulle bulle--1"><span class="bulle__icone vert">✓</span><div><b>Devoir corrigé</b><small>Note : 17/20</small></div></div>
+        <div class="bulle bulle--2"><span class="bulle__icone or">🏆</span><div><b>Olympiade de maths</b><small>Vous êtes 3ᵉ !</small></div></div>
+        <div class="bulle bulle--3"><span class="bulle__icone bleu">💬</span><div><b>M. Ndzi a répondu</b><small>« Pense au théorème de… »</small></div></div>
+      </div>
+    </div>
+
+    <div class="defilant" aria-hidden="true">
+      <div class="defilant__piste">
+        <span>Cours vidéo &amp; PDF</span><span>Devoirs corrigés</span><span>Prépa BEPC · BAC · Grandes écoles</span><span>Olympiades</span><span>Forum d'entraide</span><span>Répétiteurs</span><span>Yéki IA</span><span>Paiement Mobile Money</span>
+        <span>Cours vidéo &amp; PDF</span><span>Devoirs corrigés</span><span>Prépa BEPC · BAC · Grandes écoles</span><span>Olympiades</span><span>Forum d'entraide</span><span>Répétiteurs</span><span>Yéki IA</span><span>Paiement Mobile Money</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══ L'ENTREPRISE ═══ -->
+  <section class="section" id="entreprise">
+    <div class="conteneur">
+      <div class="entete-section revele">
+        <p class="surtitre">L'entreprise</p>
+        <h2>Yéki Groupe : rendre la réussite scolaire accessible à tous.</h2>
+        <p>Yéki Groupe est une entreprise de technologies éducatives née au Cameroun. Nous réunissons élèves, étudiants, enseignants et établissements dans un même espace — <strong>Yéki</strong>, le réseau social éducatif — pour apprendre mieux, ensemble, où que l'on soit.</p>
+      </div>
+      <div class="valeurs">
+        <article class="valeur revele">
+          <span class="valeur__chiffre">01</span>
+          <h3>Notre mission</h3>
+          <p>Offrir à chaque apprenant d'Afrique francophone des cours de qualité, un suivi réel et des enseignants qui répondent.</p>
+        </article>
+        <article class="valeur revele">
+          <span class="valeur__chiffre">02</span>
+          <h3>Notre approche</h3>
+          <p>Apprendre est plus efficace à plusieurs : questions, corrections, défis et classements font progresser chacun.</p>
+        </article>
+        <article class="valeur revele">
+          <span class="valeur__chiffre">03</span>
+          <h3>Notre engagement</h3>
+          <p>Des contenus pensés pour les programmes locaux, légers pour les connexions modestes, payables par Mobile Money.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══ PRODUITS ═══ -->
+  <section class="section section--sombre" id="produits">
+    <div class="aurore aurore--douce" aria-hidden="true"><i></i><i></i></div>
+    <div class="conteneur">
+      <div class="entete-section revele">
+        <p class="surtitre">Nos produits</p>
+        <h2>Un écosystème complet pour apprendre, enseigner et réussir.</h2>
+      </div>
+      <div class="produits">
+        <article class="produit produit--large revele">
+          <div class="produit__icone"><svg viewBox="0 0 24 24"><path d="M12 3 1 9l11 6 9-4.91V17h2V9L12 3zm-7 9.18v4L12 20l7-3.82v-4L12 16l-7-3.82z"/></svg></div>
+          <h3>Yéki Cours</h3>
+          <p>Des parcours structurés en modules et leçons — vidéos, PDF, exercices et devoirs corrigés par de vrais enseignants, avec un suivi de progression en temps réel.</p>
+          <ul class="puces"><li>Primaire, secondaire, supérieur</li><li>Formations en ligne et en présentiel</li><li>Forfaits mois, cycle ou année</li></ul>
+        </article>
+        <article class="produit revele">
+          <div class="produit__icone or"><svg viewBox="0 0 24 24"><path d="M19 3h-2V1h-2v2H9V1H7v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 16H5V8h14v11zM7 10h5v5H7z"/></svg></div>
+          <h3>Yéki Prépa Concours</h3>
+          <p>BEPC, Probatoire, BAC, ENS, grandes écoles : épreuves chronométrées dans les conditions du jour J.</p>
+        </article>
+        <article class="produit revele">
+          <div class="produit__icone or"><svg viewBox="0 0 24 24"><path d="M19 5h-2V3H7v2H5a2 2 0 0 0-2 2v1a5 5 0 0 0 4.39 4.96A5 5 0 0 0 11 15.9V19H7v2h10v-2h-4v-3.1a5 5 0 0 0 3.61-2.94A5 5 0 0 0 21 8V7a2 2 0 0 0-2-2zM5 8V7h2v3.82A3 3 0 0 1 5 8zm14 0a3 3 0 0 1-2 2.82V7h2v1z"/></svg></div>
+          <h3>Yéki Olympiades</h3>
+          <p>Des compétitions académiques avec classement : mesurez-vous aux meilleurs, en toute équité grâce à l'anti-triche.</p>
+        </article>
+        <article class="produit revele">
+          <div class="produit__icone"><svg viewBox="0 0 24 24"><path d="M21 6h-2v9H6v2a1 1 0 0 0 1 1h11l4 4V7a1 1 0 0 0-1-1zm-4 6V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v14l4-4h10a1 1 0 0 0 1-1z"/></svg></div>
+          <h3>Yéki Forum</h3>
+          <p>Le cœur du réseau social éducatif : posez une question depuis votre leçon, un enseignant ou un camarade vous répond.</p>
+        </article>
+        <article class="produit revele">
+          <div class="produit__icone"><svg viewBox="0 0 24 24"><path d="M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm-8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5C15 14.17 10.33 13 8 13zm8 0c-.29 0-.62.02-.97.05A4.2 4.2 0 0 1 17 16.5V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg></div>
+          <h3>Yéki Répétiteurs</h3>
+          <p>Trouvez un répétiteur qualifié près de chez vous, par matière et par ville.</p>
+        </article>
+        <article class="produit revele">
+          <div class="produit__icone vert"><svg viewBox="0 0 24 24"><path d="M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z"/></svg></div>
+          <h3>Yéki IA</h3>
+          <p>Un assistant intelligent dans chaque cours pour réexpliquer une notion, à toute heure.</p>
+        </article>
+        <article class="produit revele">
+          <div class="produit__icone vert"><svg viewBox="0 0 24 24"><path d="M20 6h-4V4l-2-2h-4L8 4v2H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zM10 4h4v2h-4V4zm10 15H4v-5h5v2h6v-2h5v5zm0-7h-5v-2H9v2H4V8h16v4z"/></svg></div>
+          <h3>Yéki Enseignants</h3>
+          <p>Pour enseignants et établissements : créez vos départements, publiez vos cours, corrigez et suivez vos classes.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══ L'APPLICATION MOBILE ═══ -->
+  <section class="section application" id="application">
+    <div class="conteneur application__grille">
+      <div class="application__visuel revele" aria-hidden="true">
+        <div class="telephone telephone--droit">
+          <div class="telephone__ecran ecran--clair">
+            <div class="ecran__barre"><span>9:41</span><span class="ecran__icones"><i></i><i></i><i></i></span></div>
+            <p class="ecran__titre grand">Forum · Maths Tle C</p>
+            <div class="message"><b>Kevin</b><p>Comment montrer qu'une suite est convergente ?</p></div>
+            <div class="message message--prof"><b>M. Ndzi · Enseignant</b><p>Montre qu'elle est croissante et majorée 😉</p></div>
+            <div class="message"><b>Awa</b><p>Merci ! Exercice 3 réussi 🎉</p></div>
+            <div class="ecran__saisie"><span>Écrire une réponse…</span><i></i></div>
+          </div>
+        </div>
+      </div>
+      <div class="application__texte revele">
+        <p class="surtitre">L'application mobile</p>
+        <h2>Toute votre scolarité, dans votre poche.</h2>
+        <p>L'application Yéki est pensée pour le téléphone : rapide, légère, et faite pour apprendre partout — dans le taxi, à la maison ou entre deux cours.</p>
+        <ul class="atouts">
+          <li><span>✓</span><div><b>Cours vidéo et PDF</b> consultables même avec une connexion modeste</div></li>
+          <li><span>✓</span><div><b>Notifications</b> pour chaque nouveau devoir, correction ou réponse</div></li>
+          <li><span>✓</span><div><b>Devoirs rendus en photo</b>, corrigés et notés par vos enseignants</div></li>
+          <li><span>✓</span><div><b>Portefeuille Yéki</b> et paiement par Mobile Money</div></li>
+        </ul>
+        <div class="heros__ctas">
+          <a class="bouton bouton--accent bouton--xl" href="{{ apk_url }}" download>Télécharger l'application</a>
+        </div>
+        <p class="mention">Version {{ version_android }} · Android 6.0 et plus · Gratuit</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══ YÉKI WEB ═══ -->
+  <section class="section">
+    <div class="conteneur">
+      <div class="bandeau-web revele">
+        <div class="bandeau-web__texte">
+          <p class="surtitre clair">Yéki Web</p>
+          <h2>Pas envie d'installer ? <span class="degrade-or">Un clic suffit.</span></h2>
+          <p>Retrouvez Yéki directement dans votre navigateur, sur ordinateur, tablette ou téléphone, avec le même compte.</p>
+          <a class="bouton bouton--blanc bouton--xl" href="{{ url_yeki_web }}">Ouvrir Yéki Web →</a>
+        </div>
+        <div class="navigateur" aria-hidden="true">
+          <div class="navigateur__barre"><i></i><i></i><i></i><span>app.yekigroupe.com</span></div>
+          <div class="navigateur__corps">
+            <div class="nb-cote"><i></i><i></i><i></i><i></i></div>
+            <div class="nb-contenu"><b></b><div class="nb-cartes"><i></i><i></i><i></i></div><div class="nb-barre"></div></div>
           </div>
         </div>
       </div>
     </div>
-  </div>
-</section>
+  </section>
 
-<!-- Features Section -->
-<section id="features">
-  <div class="container">
-    <h2 class="section-title">Tout ce dont tu as besoin pour réussir</h2>
-    <p class="section-subtitle">Une suite complète, pensée pour les apprenants et enseignants de toute l'Afrique francophone.</p>
-    <div class="features-grid">
-      <div class="feature-card">
-        <div class="feature-icon"><i class="fas fa-play-circle"></i></div>
-        <h3 class="feature-title">Cours vidéo & PDF</h3>
-        <p class="feature-desc">Leçons structurées en modules avec vidéos et supports PDF — consultables même en faible connexion.</p>
+  <!-- ═══ COMMENT ÇA MARCHE ═══ -->
+  <section class="section section--pale">
+    <div class="conteneur">
+      <div class="entete-section revele">
+        <p class="surtitre">Démarrer</p>
+        <h2>Prêt en trois étapes.</h2>
       </div>
-      <div class="feature-card">
-        <div class="feature-icon"><i class="fas fa-clipboard-check"></i></div>
-        <h3 class="feature-title">Devoirs & Corrections</h3>
-        <p class="feature-desc">Soumets tes devoirs en ligne, reçois des corrections détaillées avec feedback et notes instantanées.</p>
-      </div>
-      <div class="feature-card">
-        <div class="feature-icon"><i class="fas fa-trophy"></i></div>
-        <h3 class="feature-title">Olympiades</h3>
-        <p class="feature-desc">Compétitions académiques chronométrées — classe-toi parmi tes pairs et décroche des récompenses.</p>
-      </div>
-      <div class="feature-card">
-        <div class="feature-icon"><i class="fas fa-medal"></i></div>
-        <h3 class="feature-title">Préparation Concours</h3>
-        <p class="feature-desc">BEPC, BAC, ENS, Grandes Écoles — devoirs de type concours filtrés par niveau, matière et chronomètre.</p>
-      </div>
-      <div class="feature-card">
-        <div class="feature-icon"><i class="fas fa-comments"></i></div>
-        <h3 class="feature-title">Forum & Entraide</h3>
-        <p class="feature-desc">Pose une question depuis ta leçon ou ton devoir, reçois la réponse d'un enseignant en quelques minutes.</p>
-      </div>
-      <div class="feature-card">
-        <div class="feature-icon"><i class="fas fa-chart-line"></i></div>
-        <h3 class="feature-title">Suivi de progression</h3>
-        <p class="feature-desc">Tableau de bord personnel : taux de complétion, notes, rang olympiades, historique complet.</p>
-      </div>
+      <ol class="etapes">
+        <li class="revele"><span>1</span><h3>Installez ou ouvrez Yéki</h3><p>Téléchargez l'application Android, ou ouvrez Yéki Web en un clic.</p></li>
+        <li class="revele"><span>2</span><h3>Créez votre compte</h3><p>Choisissez votre niveau, vos cours ou votre concours.</p></li>
+        <li class="revele"><span>3</span><h3>Apprenez et progressez</h3><p>Suivez vos leçons, rendez vos devoirs, posez vos questions.</p></li>
+      </ol>
     </div>
-  </div>
-</section>
+  </section>
 
-<!-- About Section -->
-<section id="about" style="background: white;">
-  <div class="container">
-    <h2 class="section-title">Pourquoi Yéki ?</h2>
-    <p class="section-subtitle">Une plateforme conçue pour l'excellence académique en Afrique francophone.</p>
-    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 50px; align-items: center;">
-      <div>
-        <div style="margin-bottom: 30px;">
-          <div style="width: 50px; height: 50px; background: rgba(40,132,160,0.1); border-radius: 12px; display: flex; align-items: center; justify-content: center; margin-bottom: 20px;">
-            <i class="fas fa-graduation-cap" style="font-size: 1.5rem; color: #2884a0;"></i>
-          </div>
-          <h3 style="margin-bottom: 10px;">Formation de qualité</h3>
-          <p style="color: #5a7385; line-height: 1.6;">Des cours conçus par des enseignants expérimentés, adaptés aux programmes locaux et internationaux.</p>
-        </div>
-        <div style="margin-bottom: 30px;">
-          <div style="width: 50px; height: 50px; background: rgba(40,132,160,0.1); border-radius: 12px; display: flex; align-items: center; justify-content: center; margin-bottom: 20px;">
-            <i class="fas fa-mobile-alt" style="font-size: 1.5rem; color: #2884a0;"></i>
-          </div>
-          <h3 style="margin-bottom: 10px;">Accessible partout</h3>
-          <p style="color: #5a7385; line-height: 1.6;">Application mobile, version web, et contenus optimisés pour les connexions faibles.</p>
-        </div>
-        <div>
-          <div style="width: 50px; height: 50px; background: rgba(40,132,160,0.1); border-radius: 12px; display: flex; align-items: center; justify-content: center; margin-bottom: 20px;">
-            <i class="fas fa-shield-alt" style="font-size: 1.5rem; color: #2884a0;"></i>
-          </div>
-          <h3 style="margin-bottom: 10px;">Anti-triche intégré</h3>
-          <p style="color: #5a7385; line-height: 1.6;">Détection automatique des sorties pendant les compositions pour garantir l'équité.</p>
-        </div>
+  <!-- ═══ FAQ ═══ -->
+  <section class="section" id="faq">
+    <div class="conteneur conteneur--etroit">
+      <div class="entete-section revele">
+        <p class="surtitre">Questions fréquentes</p>
+        <h2>Tout savoir sur Yéki.</h2>
       </div>
-      <div>
-        <img src="{% static 'images/about-illustration.svg' %}" alt="About Yéki" style="width: 100%; max-width: 400px; margin: 0 auto; display: block;">
+      <div class="faq">
+        <details class="revele"><summary>Qu'est-ce que Yéki ?</summary><p>Yéki est le réseau social éducatif conçu par Yéki Groupe : on y suit des cours, on rend ses devoirs, on prépare ses concours, on participe aux olympiades et on s'entraide sur le forum.</p></details>
+        <details class="revele"><summary>Yéki est-il gratuit ?</summary><p>L'inscription et l'application sont gratuites. Des forfaits (mois, cycle ou année) débloquent l'ensemble des cours d'un département, payables par Mobile Money.</p></details>
+        <details class="revele"><summary>Puis-je utiliser Yéki sur ordinateur ?</summary><p>Oui : <a href="{{ url_yeki_web }}">Yéki Web</a> s'ouvre en un clic depuis le navigateur, sans installation, avec le même compte que l'application mobile.</p></details>
+        <details class="revele"><summary>Comment installer l'application Yéki ?</summary><p>Téléchargez l'application Android depuis cette page puis ouvrez le fichier pour l'installer. Elle fonctionne sur Android 6.0 et versions ultérieures.</p></details>
       </div>
     </div>
-  </div>
-</section>
+  </section>
 
-<!-- Download Section -->
-<section id="download" style="background: linear-gradient(135deg, #0d1b2a, #1a2a3a); color: white;">
-  <div class="container" style="text-align: center;">
-    <div style="max-width: 700px; margin: 0 auto;">
-      <div style="background: rgba(255,255,255,0.05); border-radius: 100px; padding: 6px 16px; display: inline-block; margin-bottom: 20px;">
-        <i class="fas fa-download"></i> Gratuit & sans engagement
+  <!-- ═══ APPEL FINAL ═══ -->
+  <section class="section section--sombre appel">
+    <div class="aurore" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="conteneur revele">
+      <img src="{% static 'img/yeki_logo_icon_transparent.png' %}" alt="" width="72" height="72" class="appel__logo">
+      <h2>Rejoignez Yéki dès aujourd'hui.</h2>
+      <p>Le réseau social éducatif qui fait réussir.</p>
+      <div class="heros__ctas centre">
+        <a class="bouton bouton--accent bouton--xl" href="{{ apk_url }}" download>Télécharger pour Android</a>
+        <a class="bouton bouton--verre bouton--xl" href="{{ url_yeki_web }}">Ouvrir Yéki Web</a>
       </div>
-      <h2 style="font-size: clamp(1.8rem, 4vw, 2.5rem); margin-bottom: 20px;">Prêt à commencer ton aventure ?</h2>
-      <p style="color: rgba(255,255,255,0.6); margin-bottom: 30px; line-height: 1.6;">
-        Rejoins des milliers d'apprenants qui progressent chaque jour avec Yéki — installation en 30 secondes.
-      </p>
-      <div style="display: flex; gap: 15px; justify-content: center; flex-wrap: wrap; margin-bottom: 20px;">
-        <a href="#" class="btn btn-primary" id="downloadAndroidBtn" style="display: inline-flex;">
-          <i class="fab fa-android"></i> Android APK
-        </a>
-        <a href="#" class="btn btn-secondary" id="downloadIOSBtn" style="display: none;">
-          <i class="fab fa-apple"></i> iOS (bientôt)
-        </a>
-        <a href="#" class="btn btn-secondary" id="downloadDesktopBtn" style="display: none;">
-          <i class="fab fa-windows"></i> Windows
-        </a>
-        <a href="/web-login/" class="btn btn-secondary">
-          <i class="fas fa-globe"></i> Version Web
-        </a>
-      </div>
-      <p class="version-badge" style="color: rgba(255,255,255,0.4);">
-        Version <span id="footerVersion">v1.0.3</span> · Android 6.0+ · Gratuit
-      </p>
     </div>
-  </div>
-</section>
+  </section>
+</main>
 
-<!-- FAQ Section -->
-<section id="faq" style="background: #f8fafc;">
-  <div class="container">
-    <h2 class="section-title">Questions fréquentes</h2>
-    <p class="section-subtitle">Tout ce que tu dois savoir sur Yéki.</p>
-    <div style="max-width: 700px; margin: 0 auto;">
-      <div class="faq-item" style="background: white; border-radius: 16px; margin-bottom: 12px; padding: 20px; cursor: pointer;" onclick="toggleFaq(this)">
-        <div style="display: flex; justify-content: space-between; align-items: center;">
-          <strong>Comment télécharger l'application ?</strong>
-          <i class="fas fa-chevron-down" style="transition: transform 0.3s;"></i>
-        </div>
-        <div class="faq-content" style="max-height: 0; overflow: hidden; transition: max-height 0.3s; margin-top: 0;">
-          <p style="margin-top: 15px; color: #5a7385;">Clique sur le bouton "Télécharger" en haut de la page. Tu obtiendras un fichier APK à installer directement sur ton téléphone Android (6.0 et supérieur).</p>
-        </div>
-      </div>
-      <div class="faq-item" style="background: white; border-radius: 16px; margin-bottom: 12px; padding: 20px; cursor: pointer;" onclick="toggleFaq(this)">
-        <div style="display: flex; justify-content: space-between; align-items: center;">
-          <strong>L'application est-elle gratuite ?</strong>
-          <i class="fas fa-chevron-down" style="transition: transform 0.3s;"></i>
-        </div>
-        <div class="faq-content" style="max-height: 0; overflow: hidden; transition: max-height 0.3s; margin-top: 0;">
-          <p style="margin-top: 15px; color: #5a7385;">L'inscription et l'accès de base sont totalement gratuits. Des options premium sont disponibles pour plus de contenus.</p>
-        </div>
-      </div>
-      <div class="faq-item" style="background: white; border-radius: 16px; margin-bottom: 12px; padding: 20px; cursor: pointer;" onclick="toggleFaq(this)">
-        <div style="display: flex; justify-content: space-between; align-items: center;">
-          <strong>Puis-je utiliser Yéki sur ordinateur ?</strong>
-          <i class="fas fa-chevron-down" style="transition: transform 0.3s;"></i>
-        </div>
-        <div class="faq-content" style="max-height: 0; overflow: hidden; transition: max-height 0.3s; margin-top: 0;">
-          <p style="margin-top: 15px; color: #5a7385;">Oui ! Yéki est accessible via la version web. Clique sur "Version Web" dans la navigation pour y accéder directement.</p>
-        </div>
-      </div>
-      <div class="faq-item" style="background: white; border-radius: 16px; margin-bottom: 12px; padding: 20px; cursor: pointer;" onclick="toggleFaq(this)">
-        <div style="display: flex; justify-content: space-between; align-items: center;">
-          <strong>Comment trouver un répétiteur ?</strong>
-          <i class="fas fa-chevron-down" style="transition: transform 0.3s;"></i>
-        </div>
-        <div class="faq-content" style="max-height: 0; overflow: hidden; transition: max-height 0.3s; margin-top: 0;">
-          <p style="margin-top: 15px; color: #5a7385;">Rendez-vous sur la page <a href="/repetiteurs/" style="color: #2884a0;">Répétiteurs</a> pour rechercher un enseignant par matière et le contacter directement sur WhatsApp.</p>
-        </div>
-      </div>
+<footer class="pied">
+  <div class="conteneur pied__grille">
+    <div>
+      <a href="/" class="marque"><img src="{% static 'img/yeki_logo_icon_transparent.png' %}" alt="" width="36" height="36"><span>Yéki</span></a>
+      <p>Yéki, le réseau social éducatif, est un produit de Yéki Groupe.</p>
+    </div>
+    <div>
+      <p class="pied__titre">Produits</p>
+      <a href="#produits">Yéki Cours</a><a href="#produits">Prépa Concours</a><a href="#produits">Olympiades</a><a href="#produits">Forum</a>
+    </div>
+    <div>
+      <p class="pied__titre">Accès</p>
+      <a href="{{ apk_url }}" download>Application Android</a><a href="{{ url_yeki_web }}">Yéki Web</a><a href="#faq">FAQ</a>
+    </div>
+    <div>
+      <p class="pied__titre">Contact</p>
+      <a href="mailto:contact@yekigroupe.com">contact@yekigroupe.com</a>
+      <a href="{{ url_site }}/">yekigroupe.com</a>
     </div>
   </div>
-</section>
-
-<!-- Footer -->
-<footer>
-  <div class="container">
-    <div class="footer-grid">
-      <div>
-        <div class="footer-logo">Yéki<span>.</span></div>
-        <p class="footer-text">La plateforme e-learning nouvelle génération pour l'Afrique francophone. Apprendre sans limites.</p>
-      </div>
-      <div>
-        <div class="footer-title">Plateforme</div>
-        <div class="footer-links">
-          <a href="#features">Fonctionnalités</a>
-          <a href="#about">À propos</a>
-          <a href="#download">Télécharger</a>
-          <a href="#faq">FAQ</a>
-          <a href="/repetiteurs/">Répétiteurs</a>
-        </div>
-      </div>
-      <div>
-        <div class="footer-title">Légal</div>
-        <div class="footer-links">
-          <a href="#">Conditions d'utilisation</a>
-          <a href="#">Politique de confidentialité</a>
-          <a href="#">Mentions légales</a>
-        </div>
-      </div>
-      <div>
-        <div class="footer-title">Contact</div>
-        <div class="footer-links">
-          <a href="mailto:contact@yeki.app">contact@yeki.app</a>
-          <a href="#">WhatsApp</a>
-          <a href="#">Facebook</a>
-          <a href="#">Instagram</a>
-        </div>
-      </div>
-    </div>
-    <div class="footer-bottom">
-      © 2025 Yéki. Tous droits réservés. Conçu au Cameroun 🇨🇲
-    </div>
-  </div>
+  <div class="conteneur pied__bas">© <span id="annee">2026</span> Yéki Groupe · Conçu au Cameroun</div>
 </footer>
 
-<script src="{% static 'js/script.js' %}"></script>
+<script src="{% static 'js/vitrine.js' %}" defer></script>
 </body>
 </html>
