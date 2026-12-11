@@ -6,3 +6,6 @@ COMPOSE=docker compose -f /opt/yeki/docker-compose.prod.yml
 5 * * * * ubuntu $COMPOSE exec -T web python manage.py envoyer_rappels --horaire >>/opt/yeki/backups/taches.log 2>&1
 15 6 * * * ubuntu $COMPOSE exec -T web python manage.py envoyer_rappels --quotidien >>/opt/yeki/backups/taches.log 2>&1
 30 2 * * * ubuntu $COMPOSE exec -T web python manage.py reinitialiser_periodes_echues >>/opt/yeki/backups/taches.log 2>&1
+
+# Publie la dernière version Android sortie sur GitHub (site + mise à jour intégrée).
+*/10 * * * * ubuntu $COMPOSE exec -T web python manage.py synchroniser_version_android >>/opt/yeki/backups/taches.log 2>&1
