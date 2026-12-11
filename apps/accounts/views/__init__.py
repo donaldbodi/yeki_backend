@@ -32,3 +32,8 @@ from apps.accounts.views.dashboards import (  # noqa: F401
     EnseignantAdminDashboardView,
     get_dashboard_data,
 )
+from apps.accounts.views.comptes import (  # noqa: F401
+    ComptesLiesView,
+    ChangerCompteView,
+    ChangerNiveauView,
+)

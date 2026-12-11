@@ -50,14 +50,15 @@ def test_numero_deja_utilise_refuse_a_l_inscription(api_client, user_apprenant):
 
 
 @pytest.mark.django_db
-def test_numero_unique_en_base(user_apprenant, user_enseignant):
-    from django.db import IntegrityError, transaction
+def test_numero_pris_hors_groupe(user_apprenant, user_enseignant):
+    # Plus de contrainte en base (comptes liés) : l'unicité entre comptes
+    # non liés est vérifiée par l'application (`telephone_pris`).
+    from apps.accounts.comptes_lies import telephone_pris
 
     user_apprenant.profile.phone = "699123456"
     user_apprenant.profile.save(update_fields=["phone"])
-    user_enseignant.profile.phone = "699123456"
-    with pytest.raises(IntegrityError), transaction.atomic():
-        user_enseignant.profile.save(update_fields=["phone"])
+    assert telephone_pris("699123456", user_enseignant)
+    assert not telephone_pris("699123456", user_apprenant)
 
 
 @pytest.mark.django_db

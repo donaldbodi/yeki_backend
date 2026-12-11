@@ -282,6 +282,11 @@ class ApprenantCursusAPIView(PaginatedListMixin, APIView):
 
         # Récupérer les départements du cursus
         depts = Departement.objects.filter(parcours=parcours, est_actif=True)
+        # Département actif de l'apprenant (choisi à l'inscription ou dans
+        # « Mes départements du cursus ») : seuls ses cours sont affichés.
+        # Sans département (anciens comptes), tout le parcours, comme avant.
+        if profile.departement_id and depts.filter(pk=profile.departement_id).exists():
+            depts = depts.filter(pk=profile.departement_id)
 
         # Récupérer les cours du niveau EXACT de l'apprenant (pas inférieur, pas supérieur)
         cours_qs = Cours.objects.filter(

@@ -3,6 +3,8 @@ from django.urls import path
 from apps.formation.views import (
     MesDepartementsView,
     MonDepartementView,
+    MonCursusView,
+    ActiverDepartementCursusView,
     ListerSupplementsCoursView,
     CreerSupplementCoursView,
     SupprimerSupplementCoursView,
@@ -190,6 +192,12 @@ urlpatterns = [
         "apprenant/departement/<int:pk>/acces/",
         VerifierAccesDepartementView.as_view(),
         name="verifier-acces",
+    ),
+    path("apprenant/mon-cursus/", MonCursusView.as_view(), name="mon-cursus"),
+    path(
+        "apprenant/mon-cursus/activer/",
+        ActiverDepartementCursusView.as_view(),
+        name="mon-cursus-activer",
     ),
     path("apprenant/mes-departements/", MesDepartementsView.as_view(), name="mes-departements"),
     path(

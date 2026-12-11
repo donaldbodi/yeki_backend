@@ -4,8 +4,8 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 
+from apps.accounts.comptes_lies import email_pris, propager_informations, telephone_pris
 from apps.accounts.models import Profile
-from django.contrib.auth.models import User
 
 from apps.accounts.serializers import ProfilDetailSerializer, normaliser_telephone
 from apps.formation.models import Cours, Lecon, Departement
@@ -71,14 +71,15 @@ class ProfilUpdateView(APIView):
 
         # E-mail et téléphone servent aussi d'identifiants de connexion :
         # ils doivent rester propres à un seul compte (téléphone normalisé).
+        # Seuls les comptes liés (même groupe) peuvent les partager.
         user = request.user
         if "phone" in data:
             numero = normaliser_telephone(data["phone"])
-            if numero and Profile.objects.filter(phone=numero).exclude(pk=profile.pk).exists():
+            if telephone_pris(numero, user):
                 return Response({"detail": "Ce numéro de téléphone est déjà utilisé."}, status=400)
             profile.phone = numero
         if "email" in data and data["email"]:
-            if User.objects.filter(email__iexact=data["email"]).exclude(pk=user.pk).exists():
+            if email_pris(data["email"], user):
                 return Response({"detail": "Cette adresse e-mail est déjà utilisée."}, status=400)
 
         # Champs User Django
@@ -106,6 +107,9 @@ class ProfilUpdateView(APIView):
             profile.avatar = request.FILES["avatar"]
 
         profile.save()
+        # Nom, e-mail, téléphone, date de naissance, avatar : identiques sur
+        # tous les comptes liés.
+        propager_informations(user)
 
         serializer = ProfilDetailSerializer(profile, context={"request": request})
         return Response(serializer.data, status=200)

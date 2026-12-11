@@ -60,9 +60,15 @@ class Profile(models.Model):
     date_naissance = models.DateField(null=True, blank=True)
     # Identifiant de connexion (avec le nom d'utilisateur et l'e-mail) :
     # enregistré normalisé (chiffres seuls, sans +237, voir
-    # `serializers.normaliser_telephone`) et unique — vide autorisé pour
-    # les comptes sans numéro (contrainte `yeki_profile_phone_unique`).
+    # `serializers.normaliser_telephone`). Unique à l'inscription directe ;
+    # partagé seulement entre comptes liés (voir `groupe_comptes`).
     phone = models.CharField(max_length=20, blank=True)
+    # Comptes liés : un apprenant qui change de niveau obtient un nouveau
+    # compte, rattaché au même groupe que l'ancien. Les comptes d'un groupe
+    # partagent e-mail, téléphone, nom, date de naissance, avatar et mot de
+    # passe (toute modification est appliquée à tous, voir
+    # `apps/accounts/comptes_lies.py`). Vide = compte isolé.
+    groupe_comptes = models.UUIDField(null=True, blank=True, db_index=True)
     whatsapp = models.CharField(
         max_length=20, blank=True, help_text="Numéro WhatsApp pour les répétiteurs"
     )
@@ -80,14 +86,9 @@ class Profile(models.Model):
 
     class Meta:
         db_table = "yeki_profile"
-        constraints = [
-            models.UniqueConstraint(
-                fields=["phone"],
-                condition=~models.Q(phone=""),
-                name="yeki_profile_phone_unique",
-                violation_error_message="Ce numéro de téléphone est déjà utilisé.",
-            )
-        ]
+        # Plus de contrainte d'unicité du téléphone en base : les comptes liés
+        # le partagent. L'unicité reste imposée à l'inscription directe et à
+        # la modification du profil (hors comptes du même groupe).
 
     def __str__(self):
         return f"{self.user.username} ({self.user_type})"

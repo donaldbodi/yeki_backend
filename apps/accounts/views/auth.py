@@ -11,6 +11,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.authtoken.models import Token
 
 from apps.accounts.models import Profile, PasswordResetOTP
+from apps.accounts.comptes_lies import propager_mot_de_passe
 from apps.accounts.serializers import RegisterSerializer, LoginSerializer
 from apps.accounts.services import (
     _envoyer_email_otp,
@@ -27,6 +28,15 @@ from apps.core.schema_examples import (
 
 User = get_user_model()
 logger = logging.getLogger(__name__)
+
+
+def _utilisateur_par_email(email):
+    """Premier compte de cet e-mail. Les comptes liés partagent l'e-mail et le
+    mot de passe : la réinitialisation, appliquée à tous, part de celui-ci."""
+    user = User.objects.filter(email__iexact=email).order_by("id").first()
+    if user is None:
+        raise User.DoesNotExist
+    return user
 
 
 @extend_schema_view(
@@ -91,6 +101,10 @@ class LoginView(APIView):
     def post(self, request):
         serializer = LoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        if "comptes" in serializer.validated_data:
+            # Comptes liés (un par niveau) : le client fait choisir le compte,
+            # puis renvoie la même requête avec `compte_id`.
+            return Response({"choix_compte": True, "comptes": serializer.validated_data["comptes"]})
         user = serializer.validated_data["user"]
         profile = Profile.objects.get(user=user)
 
@@ -159,7 +173,7 @@ class ForgotPasswordView(APIView):
         )
 
         try:
-            user = User.objects.get(email__iexact=email)
+            user = _utilisateur_par_email(email)
         except User.DoesNotExist:
             return generic_response
 
@@ -222,7 +236,7 @@ class VerifyOTPView(APIView):
 
         # Récupérer l'utilisateur
         try:
-            user = User.objects.get(email__iexact=email)
+            user = _utilisateur_par_email(email)
         except User.DoesNotExist:
             return Response(
                 {"detail": "Code invalide ou expiré."},
@@ -344,7 +358,7 @@ class ResetPasswordView(APIView):
 
         # ── Récupérer l'utilisateur ───────────────────────────────
         try:
-            user = User.objects.get(email__iexact=email)
+            user = _utilisateur_par_email(email)
         except User.DoesNotExist:
             return Response(
                 {"detail": "Lien de réinitialisation invalide."},
@@ -371,6 +385,7 @@ class ResetPasswordView(APIView):
         # ── Mettre à jour le mot de passe ─────────────────────────
         user.set_password(new_password)
         user.save()
+        propager_mot_de_passe(user)  # même mot de passe sur les comptes liés
 
         # Invalider l'OTP
         otp.used = True
@@ -435,6 +450,7 @@ class ChangePasswordView(APIView):
 
         user.set_password(new_password)
         user.save()
+        propager_mot_de_passe(user)  # même mot de passe sur les comptes liés
 
         # Renouveler le token après changement de mdp
         try:

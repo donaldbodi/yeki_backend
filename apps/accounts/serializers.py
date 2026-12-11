@@ -219,22 +219,48 @@ def _username_par_telephone(identifiant: str):
     return noms.pop() if len(noms) == 1 else None
 
 
+def _comptes_par_identifiant(identifiant: str) -> list:
+    """Comptes désignés par un e-mail ou un numéro de téléphone."""
+    if "@" in identifiant:
+        return list(User.objects.filter(email__iexact=identifiant).select_related("profile").order_by("id"))
+    numero = normaliser_telephone(identifiant)
+    if len(numero) < 8:
+        return []
+    variantes = [numero, f"237{numero}", f"+237{numero}", f"00237{numero}"]
+    return list(User.objects.filter(profile__phone__in=variantes).select_related("profile").order_by("id"))
+
+
 class LoginSerializer(serializers.Serializer):
+    """Connexion par nom d'utilisateur, e-mail ou téléphone.
+
+    Un e-mail ou un téléphone partagé par des comptes liés (changement de
+    niveau) donne `comptes` : la liste à proposer. Le client renvoie alors la
+    même requête avec `compte_id` pour se connecter au compte choisi.
+    """
+
     identifier = serializers.CharField()
     password = serializers.CharField(write_only=True)
+    compte_id = serializers.IntegerField(required=False)
 
     def validate(self, data):
         identifier = (data.get("identifier") or "").strip()
         password = data.get("password")
+        compte_id = data.get("compte_id")
 
-        # Identifiant accepté : nom d'utilisateur, e-mail ou numéro de
-        # téléphone. E-mail et téléphone ne sont retenus que s'ils désignent
-        # un seul compte (aucune unicité n'est imposée en base).
         user = authenticate(username=identifier, password=password)
         if user is None:
-            username = _username_par_email(identifier) or _username_par_telephone(identifier)
-            if username:
-                user = authenticate(username=username, password=password)
+            candidats = [
+                u for u in _comptes_par_identifiant(identifier) if u.is_active and u.check_password(password)
+            ]
+            if compte_id is not None:
+                user = next((u for u in candidats if u.pk == compte_id), None)
+            elif len(candidats) == 1:
+                user = candidats[0]
+            elif len(candidats) > 1:
+                from apps.accounts.comptes_lies import resume_compte
+
+                data["comptes"] = [resume_compte(u) for u in candidats]
+                return data
 
         if user is None:
             raise serializers.ValidationError("Identifiants incorrects.")

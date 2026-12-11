@@ -141,9 +141,165 @@ class MonDepartementView(APIView):
 
         suivi = get_object_or_404(DepartementSuivi, apprenant=request.user, departement_id=departement_id)
         departement = suivi.departement
+        if _profile.departement_id == departement.id:
+            return Response(
+                {"detail": "C'est votre département actif : utilisez-en un autre avant de le retirer."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         with transaction.atomic():
             AbonnementPremium.objects.filter(utilisateur=request.user, departement=departement).delete()
             DemandeAccesFormation.objects.filter(apprenant=request.user, departement=departement).delete()
             departement.apprenants_autorises.remove(request.user)
             suivi.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+# ── Départements du cursus (secondaire, université…) ─────────────────────
+#
+# Un apprenant de cursus peut suivre plusieurs départements du MÊME parcours
+# (ex. Générale et Technique) et passer de l'un à l'autre : un seul est
+# « actif » à la fois (`Profile.departement`, dont dépendent les cours
+# affichés). Changer de département actif ne touche ni au niveau ni à rien
+# d'autre ; chaque département garde ses propres forfaits et abonnements.
+
+
+def _parcours_cursus(profile):
+    from apps.formation.models import Parcours
+
+    if not profile.cursus:
+        return None
+    return Parcours.objects.filter(nom=profile.cursus, type_parcours="cursus").first()
+
+
+def _suivre_departement_actif(user, profile, parcours):
+    """Département actif de l'apprenant dans ce parcours (ou None). Celui
+    choisi à l'inscription fait toujours partie de ses départements suivis."""
+    if not profile.departement_id or profile.departement.parcours_id != parcours.id:
+        return None
+    DepartementSuivi.objects.get_or_create(apprenant=user, departement=profile.departement)
+    return profile.departement
+
+
+def _serialiser_dept_cursus(dept, profile, user, request, actif=False):
+    from apps.core.services import AccesService
+    from apps.formation.models import Cours
+
+    image_url = None
+    if dept.image:
+        image_url = request.build_absolute_uri(dept.image.url)
+    return {
+        "id": dept.id,
+        "nom": dept.nom,
+        "description": dept.description or "",
+        "couleur": dept.couleur,
+        "image_url": image_url,
+        "nb_cours": Cours.objects.filter(departement=dept, niveau=profile.niveau or "").count(),
+        "actif": actif,
+        "premium": AccesService.est_premium(user, dept),
+    }
+
+
+class MonCursusView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        summary="Départements de mon cursus",
+        description=(
+            "Départements suivis du parcours cursus de l'apprenant (`suivis`, "
+            "dont l'actif), et ceux qu'il peut encore ajouter (`disponibles`)."
+        ),
+        tags=["formation"],
+        responses={200: OpenApiTypes.OBJECT},
+    )
+    def get(self, request):
+        profile, erreur = _apprenant_ou_erreur(request)
+        if erreur:
+            return erreur
+        parcours = _parcours_cursus(profile)
+        if parcours is None:
+            return Response({"parcours": None, "niveau": profile.niveau or "", "suivis": [], "disponibles": []})
+        actif = _suivre_departement_actif(request.user, profile, parcours)
+        suivis_ids = set(
+            DepartementSuivi.objects.filter(
+                apprenant=request.user, departement__parcours=parcours
+            ).values_list("departement_id", flat=True)
+        )
+        depts = Departement.objects.filter(parcours=parcours, est_actif=True).order_by("nom")
+        suivis, disponibles = [], []
+        for dept in depts:
+            if dept.id in suivis_ids:
+                suivis.append(
+                    _serialiser_dept_cursus(
+                        dept, profile, request.user, request, actif=actif is not None and dept.id == actif.id
+                    )
+                )
+            elif dept.est_accessible_par_niveau((profile.niveau or "").strip().lower()):
+                disponibles.append(_serialiser_dept_cursus(dept, profile, request.user, request))
+        return Response(
+            {
+                "parcours": {"id": parcours.id, "nom": parcours.nom},
+                "niveau": profile.niveau or "",
+                "suivis": suivis,
+                "disponibles": disponibles,
+            }
+        )
+
+    @extend_schema(
+        summary="Ajouter un département à mon cursus",
+        tags=["formation"],
+        request=OpenApiTypes.OBJECT,
+        responses={201: OpenApiTypes.OBJECT},
+    )
+    def post(self, request):
+        profile, erreur = _apprenant_ou_erreur(request)
+        if erreur:
+            return erreur
+        parcours = _parcours_cursus(profile)
+        if parcours is None:
+            return Response({"detail": "Aucun cursus associé à votre compte."}, status=400)
+        departement = get_object_or_404(
+            Departement, pk=request.data.get("departement_id"), est_actif=True, parcours=parcours
+        )
+        if not departement.est_accessible_par_niveau((profile.niveau or "").strip().lower()):
+            return Response(
+                {"detail": "Ce département ne correspond pas à votre niveau."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        _suivre_departement_actif(request.user, profile, parcours)
+        _suivi, cree = DepartementSuivi.objects.get_or_create(apprenant=request.user, departement=departement)
+        return Response(
+            {"departement_id": departement.id},
+            status=status.HTTP_201_CREATED if cree else status.HTTP_200_OK,
+        )
+
+
+class ActiverDepartementCursusView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        summary="Utiliser un autre département de mon cursus",
+        description=(
+            "Change le département actif (cours affichés). Le niveau, les "
+            "abonnements et la progression ne sont pas modifiés. Le client "
+            "demande ensuite une reconnexion."
+        ),
+        tags=["formation"],
+        request=OpenApiTypes.OBJECT,
+        responses={200: OpenApiTypes.OBJECT},
+    )
+    def post(self, request):
+        profile, erreur = _apprenant_ou_erreur(request)
+        if erreur:
+            return erreur
+        parcours = _parcours_cursus(profile)
+        if parcours is None:
+            return Response({"detail": "Aucun cursus associé à votre compte."}, status=400)
+        departement = get_object_or_404(
+            Departement, pk=request.data.get("departement_id"), est_actif=True, parcours=parcours
+        )
+        _suivre_departement_actif(request.user, profile, parcours)
+        if not DepartementSuivi.objects.filter(apprenant=request.user, departement=departement).exists():
+            return Response({"detail": "Ajoutez d'abord ce département à votre cursus."}, status=400)
+        profile.departement = departement
+        profile.save(update_fields=["departement"])
+        return Response({"departement_id": departement.id, "nom": departement.nom})
