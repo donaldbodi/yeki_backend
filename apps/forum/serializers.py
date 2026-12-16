@@ -2,6 +2,7 @@ from rest_framework import serializers
 
 from apps.accounts.models import Profile
 from apps.forum.models import QuestionForum, ReponseQuestion
+from apps.forum.vocapic import serialiser_sequences
 
 
 def _avatar_url(user, request):
@@ -26,6 +27,7 @@ class ReponseSerializer(serializers.ModelSerializer):
     nb_likes = serializers.SerializerMethodField()
     mon_like = serializers.SerializerMethodField()
     image_url = serializers.SerializerMethodField()
+    vocapic = serializers.SerializerMethodField()
 
     class Meta:
         model = ReponseQuestion
@@ -41,7 +43,11 @@ class ReponseSerializer(serializers.ModelSerializer):
             "nb_likes",
             "mon_like",
             "image_url",
+            "vocapic",
         ]
+
+    def get_vocapic(self, obj):
+        return serialiser_sequences(obj, self.context.get("request"))
 
     def get_auteur_avatar_url(self, obj):
         return _avatar_url(obj.auteur, self.context.get("request"))
@@ -88,6 +94,7 @@ class QuestionForumDetailSerializer(serializers.ModelSerializer):
     reponses = ReponseSerializer(many=True, read_only=True)
     image_url = serializers.SerializerMethodField()
     audio_url = serializers.SerializerMethodField()
+    vocapic = serializers.SerializerMethodField()
 
     class Meta:
         model = QuestionForum
@@ -114,6 +121,7 @@ class QuestionForumDetailSerializer(serializers.ModelSerializer):
             "auteur_avatar_url",
             "image_url",
             "audio_url",
+            "vocapic",
         ]
 
     def get_auteur_nom(self, obj):
@@ -132,6 +140,9 @@ class QuestionForumDetailSerializer(serializers.ModelSerializer):
             ]
         except Profile.DoesNotExist:
             return False
+
+    def get_vocapic(self, obj):
+        return serialiser_sequences(obj, self.context.get("request"))
 
     def get_auteur_avatar_url(self, obj):
         return _avatar_url(obj.auteur, self.context.get("request"))
@@ -161,6 +172,7 @@ class QuestionForumListSerializer(serializers.ModelSerializer):
     nb_reponses = serializers.IntegerField(read_only=True)
     image_url = serializers.SerializerMethodField()
     audio_url = serializers.SerializerMethodField()
+    vocapic = serializers.SerializerMethodField()
 
     class Meta:
         model = QuestionForum
@@ -186,6 +198,7 @@ class QuestionForumListSerializer(serializers.ModelSerializer):
             "auteur_avatar_url",
             "image_url",
             "audio_url",
+            "vocapic",
         ]
 
     def get_auteur_nom(self, obj):
@@ -204,6 +217,9 @@ class QuestionForumListSerializer(serializers.ModelSerializer):
             ]
         except Profile.DoesNotExist:
             return False
+
+    def get_vocapic(self, obj):
+        return serialiser_sequences(obj, self.context.get("request"))
 
     def get_auteur_avatar_url(self, obj):
         return _avatar_url(obj.auteur, self.context.get("request"))

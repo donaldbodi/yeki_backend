@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.db.models import Count, F
 from django.utils.dateparse import parse_datetime
 
@@ -25,6 +26,7 @@ from apps.core.schema_examples import (
     PARAMS_PAGINATION,
 )
 from apps.forum.models import QuestionForum, ReponseQuestion, ReponseImage, LikeReponse
+from apps.forum.vocapic import enregistrer_sequences, lire_sequences
 from apps.forum.serializers import (
     ReponseSerializer,
     QuestionForumDetailSerializer,
@@ -76,7 +78,13 @@ class DetailQuestionView(APIView):
             # Utiliser select_related et prefetch_related pour optimiser
             question = (
                 QuestionForum.objects.select_related("auteur__profile")
-                .prefetch_related("reponses__auteur__profile", "reponses__likes", "reponses__images")
+                .prefetch_related(
+                    "vocapic",
+                    "reponses__auteur__profile",
+                    "reponses__likes",
+                    "reponses__images",
+                    "reponses__vocapic",
+                )
                 .annotate(nb_reponses=Count("reponses"))
                 .get(pk=pk)
             )
@@ -183,6 +191,8 @@ class DetailQuestionView(APIView):
         description=(
             "Crée une nouvelle question sur le forum, avec possibilité de "
             "joindre une image et/ou un fichier audio (envoi en multipart/form-data). "
+            "Images commentées à la voix (Vocapic) : `vocapic_image_N`, "
+            "`vocapic_audio_N`, `vocapic_duree_N` (ms), N à partir de 0. "
             "Peut être rattachée à une leçon, un cours, un exercice ou un devoir "
             "via les champs *_id / *_titre correspondants."
         ),
@@ -199,7 +209,7 @@ class ListeQuestionsView(PaginatedListMixin, APIView):
     parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def get(self, request):
-        qs = QuestionForum.objects.select_related("auteur__profile").all()
+        qs = QuestionForum.objects.select_related("auteur__profile").prefetch_related("vocapic")
 
         # Filtres
         source = request.query_params.get("source")
@@ -261,7 +271,10 @@ class ListeQuestionsView(PaginatedListMixin, APIView):
         serializer = QuestionForumCreateSerializer(data=data, context={"request": request})
 
         serializer.is_valid(raise_exception=True)
-        question = serializer.save()
+        sequences = lire_sequences(request)
+        with transaction.atomic():
+            question = serializer.save()
+            enregistrer_sequences(sequences, question=question)
 
         # Recharger avec les annotations
         question = QuestionForum.objects.annotate(nb_reponses=Count("reponses")).get(pk=question.pk)
@@ -341,7 +354,9 @@ class ForumMessagesPollingView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
-        questions_qs = QuestionForum.objects.select_related("auteur__profile")
+        questions_qs = QuestionForum.objects.select_related("auteur__profile").prefetch_related(
+            "vocapic"
+        )
         reponses_qs = ReponseQuestion.objects.all()
         if room == "global":
             questions_qs = questions_qs.filter(cours_id__isnull=True)
@@ -439,20 +454,22 @@ class RepondreQuestionView(APIView):
             return Response({"detail": "Question introuvable."}, status=404)
         self.check_object_permissions(request, question)
 
-        contenu = request.data.get("contenu", "").strip()
-        if not contenu:
+        contenu = (request.data.get("contenu") or "").strip()
+        image = request.FILES.get("image")
+        sequences = lire_sequences(request)
+        if not contenu and not image and not sequences:
             return Response({"detail": "Le contenu de la réponse est requis."}, status=400)
 
-        reponse = ReponseQuestion.objects.create(
-            question=question,
-            auteur=request.user,
-            contenu=contenu,
-            est_solution=False,
-        )
-
-        image = request.FILES.get("image")
-        if image:
-            ReponseImage.objects.create(reponse=reponse, image=image)
+        with transaction.atomic():
+            reponse = ReponseQuestion.objects.create(
+                question=question,
+                auteur=request.user,
+                contenu=contenu,
+                est_solution=False,
+            )
+            if image:
+                ReponseImage.objects.create(reponse=reponse, image=image)
+            enregistrer_sequences(sequences, reponse=reponse)
 
         serializer = ReponseSerializer(reponse, context={"request": request})
         return Response(serializer.data, status=status.HTTP_201_CREATED)

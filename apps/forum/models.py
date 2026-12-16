@@ -106,3 +106,41 @@ class ReponseImage(models.Model):
 
     def __str__(self):
         return f"Image de réponse {self.reponse.id}"
+
+
+# ─────────────────────────────────────────────────────────────────
+# VOCAPIC — image commentée à la voix
+# ─────────────────────────────────────────────────────────────────
+
+
+class SequenceVocapic(models.Model):
+    """
+    Une image et son commentaire audio. Les séquences d'un même message
+    (question OU réponse) sont jouées dans l'ordre : chaque image n'est
+    affichée que le temps de son audio.
+    """
+
+    question = models.ForeignKey(
+        QuestionForum, on_delete=models.CASCADE, null=True, blank=True, related_name="vocapic"
+    )
+    reponse = models.ForeignKey(
+        ReponseQuestion, on_delete=models.CASCADE, null=True, blank=True, related_name="vocapic"
+    )
+    ordre = models.PositiveSmallIntegerField(default=0)
+    image = models.ImageField(upload_to="forum/vocapic/images/")
+    audio = models.FileField(upload_to="forum/vocapic/audios/")
+    duree_ms = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "yeki_sequencevocapic"
+        ordering = ["ordre", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(question__isnull=False, reponse__isnull=True)
+                | models.Q(question__isnull=True, reponse__isnull=False),
+                name="vocapic_question_ou_reponse",
+            )
+        ]
+
+    def __str__(self):
+        return f"Vocapic {self.ordre} ({'Q' if self.question_id else 'R'})"
