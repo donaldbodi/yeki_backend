@@ -1,3 +1,6 @@
+import re
+import unicodedata
+
 from django.shortcuts import get_object_or_404
 
 from rest_framework.views import APIView
@@ -27,12 +30,35 @@ from yeki.permissions import IsServiceClient
 # defaut()`, déjà utilisée comme valeur par défaut du modèle), avec un
 # repli sur la fiche `Repetiteur` du profil quand une existe (ville/tarif
 # individualisés, éditables par le Service Client — voir
-# RepetiteurFicheDetailView plus bas). La logique de correspondance
-# matière reste basée sur `Cours.enseignant_principal`/`cours_secondaires`
-# (contrat déjà testé, apps/repetiteurs/tests/test_views.py) — PAS
-# réécrite pour interroger `Repetiteur.cours` directement, ce qui casserait
-# ce contrat (les fiches Repetiteur restent une donnée complémentaire,
-# optionnelle, pas la source de vérité de "qui enseigne quoi").
+# RepetiteurFicheDetailView plus bas). La correspondance se fait
+# sur la matière des cours assurés (principal ou secondaire) ET sur les
+# fiches `Repetiteur` créées par le Service Client.
+
+
+def _cle(texte) -> str:
+    """Forme comparable : sans accents, casse ni ponctuation (« Yaoundé » = « YAOUNDE »)."""
+    decompose = unicodedata.normalize("NFKD", str(texte or "")).lower()
+    sans_accents = "".join(c for c in decompose if not unicodedata.combining(c))
+    return " ".join(re.sub(r"[\W_]+", " ", sans_accents).split())
+
+
+def _matiere_du_cours(cours) -> str:
+    """`Cours.matiere` est facultatif et souvent vide : le titre fait alors foi."""
+    return (cours.matiere or "").strip() or cours.titre.strip()
+
+
+def _meme_ville(cherchee: str, ville) -> bool:
+    """`cherchee` déjà normalisée ; tolère « Yaoundé - Bastos »."""
+    return bool(cherchee) and f" {cherchee} " in f" {_cle(ville)} "
+
+
+def _numero_international(telephone) -> str:
+    chiffres = re.sub(r"\D", "", telephone or "")
+    if not chiffres:
+        return ""
+    return f"+{chiffres}" if chiffres.startswith("237") else f"+237{chiffres}"
+
+
 @extend_schema_view(
     get=extend_schema(
         summary="Rechercher des répétiteurs par matière",
@@ -49,11 +75,18 @@ from yeki.permissions import IsServiceClient
         tags=["repetiteurs"],
         parameters=[
             OpenApiParameter(
+                "cours_id",
+                OpenApiTypes.INT,
+                OpenApiParameter.QUERY,
+                required=False,
+                description="Cours d'où part la recherche : fixe la matière (son titre si `matiere` est vide).",
+            ),
+            OpenApiParameter(
                 "matiere",
                 OpenApiTypes.STR,
                 OpenApiParameter.QUERY,
-                required=True,
-                description="Matière recherchée (obligatoire).",
+                required=False,
+                description="Matière recherchée (obligatoire sans `cours_id`).",
             ),
             OpenApiParameter(
                 "ville",
@@ -67,7 +100,7 @@ from yeki.permissions import IsServiceClient
                 OpenApiTypes.STR,
                 OpenApiParameter.QUERY,
                 required=False,
-                description="Niveau recherché (transmis tel quel dans la réponse, non utilisé pour filtrer les résultats).",
+                description="Niveau recherché, utilisé seulement si le profil connecté n'en a pas.",
             ),
         ],
         responses={200: OpenApiTypes.OBJECT, 400: OpenApiTypes.OBJECT},
@@ -102,7 +135,7 @@ from yeki.permissions import IsServiceClient
             OpenApiExample(
                 name="Paramètre manquant",
                 summary="Réponse 400 — matière absente",
-                value={"detail": "Le paramètre 'matiere' est requis."},
+                value={"detail": "Le paramètre 'matiere' ou 'cours_id' est requis."},
                 response_only=True,
                 status_codes=["400"],
             ),
@@ -131,121 +164,110 @@ class RepetiteursSearchView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        cours_id = request.query_params.get("cours_id")
-        matiere = request.query_params.get("matiere", "").strip().lower()
-        ville = request.query_params.get("ville", "").strip().lower()
-
-        if cours_id:
+        cours_contexte = None
+        cours_id = request.query_params.get("cours_id", "")
+        if cours_id.isdigit():
             cours_contexte = Cours.objects.filter(pk=cours_id).first()
-            if cours_contexte is not None and cours_contexte.matiere:
-                matiere = cours_contexte.matiere.strip().lower()
 
+        if cours_contexte is not None:
+            matiere = _matiere_du_cours(cours_contexte)
+        else:
+            matiere = request.query_params.get("matiere", "").strip()
         if not matiere:
             return Response({"detail": "Le paramètre 'matiere' ou 'cours_id' est requis."}, status=400)
 
-        # Bug pré-existant corrigé (P1.6, `niveau` lu mais jamais utilisé
-        # pour filtrer — `# noqa: F841`) : dérivé du profil connecté (jamais
-        # un texte libre transmis par le client), réellement appliqué
-        # ci-dessous. Repli sur le paramètre de requête si le profil n'a pas
-        # de niveau renseigné (ex. appel non-apprenant).
+        cle_matiere = _cle(matiere)
+        ville = _cle(request.query_params.get("ville", ""))
+
+        # Niveau du profil connecté (jamais un texte libre transmis par le
+        # client), repli sur le paramètre pour un appel sans niveau de profil.
         profile_appelant = getattr(request.user, "profile", None)
-        niveau = (
-            (profile_appelant.niveau or "").strip().lower()
-            if profile_appelant is not None and profile_appelant.niveau
-            else request.query_params.get("niveau", "").strip().lower()
+        niveau = _cle(
+            getattr(profile_appelant, "niveau", None) or request.query_params.get("niveau", "")
         )
+
+        def correspond(cours, *, filtrer_niveau=True):
+            """Le cours d'où part la recherche compte toujours ; les autres
+            doivent porter sur la même matière et le même niveau."""
+            if cours_contexte is not None and cours.pk == cours_contexte.pk:
+                return True
+            if _cle(_matiere_du_cours(cours)) != cle_matiere:
+                return False
+            return not (filtrer_niveau and niveau) or _cle(cours.niveau) == niveau
 
         tarif_defaut = int(ParametreSysteme.get("tarif_repetiteur_mensuel", default=7500))
 
-        # Rechercher les enseignants (principaux et secondaires)
-        # qui enseignent dans des cours correspondant à la matière.
         # is_repetiteur=True (P2.1) : validé par le Service Client — arbitrage
         # tranché par l'utilisateur, appliqué aux deux grades (principal et
         # secondaire) plutôt que d'exclure l'enseignant principal.
-        profils = Profile.objects.filter(
-            user_type__in=["enseignant_principal", "enseignant"],
-            is_active=True,
-            is_repetiteur=True,
-        ).select_related("user")
+        profils = (
+            Profile.objects.filter(
+                user_type__in=["enseignant_principal", "enseignant"],
+                is_active=True,
+                is_repetiteur=True,
+            )
+            .select_related("user")
+            .prefetch_related(
+                "cours_principal__departement",
+                "cours_secondaires",
+                "fiches_repetiteur__cours",
+            )
+        )
 
         resultats = []
         for profil in profils:
-            # Vérifier si l'enseignant enseigne la matière recherchée
-            enseigne_matiere = False
+            cours_principaux = list(profil.cours_principal.all())
+            cours_assures = [
+                c for c in [*cours_principaux, *profil.cours_secondaires.all()] if correspond(c)
+            ]
+            # Une fiche est un rattachement explicite par le Service Client :
+            # elle suffit, même si l'enseignant n'est pas affecté au cours.
+            fiches = [
+                f
+                for f in profil.fiches_repetiteur.all()
+                if correspond(f.cours, filtrer_niveau=False)
+            ]
+            if not cours_assures and not fiches:
+                continue
 
-            # Cours en tant que principal
-            cours_principaux = Cours.objects.filter(
-                enseignant_principal=profil, matiere__iexact=matiere
-            )
-            if niveau:
-                cours_principaux = cours_principaux.filter(niveau__iexact=niveau)
+            fiches_disponibles = [f for f in fiches if f.disponible]
+            if fiches and not fiches_disponibles:
+                continue
+            # Fiche de la ville demandée en priorité (villes différentes possibles).
+            fiches_disponibles.sort(key=lambda f: not _meme_ville(ville, f.ville))
+            fiche = fiches_disponibles[0] if fiches_disponibles else None
 
-            # Cours en tant que secondaire
-            cours_secondaires = profil.cours_secondaires.filter(matiere__iexact=matiere)
-            if niveau:
-                cours_secondaires = cours_secondaires.filter(niveau__iexact=niveau)
-
-            if cours_principaux.exists() or cours_secondaires.exists():
-                enseigne_matiere = True
-
-            # Filtrer par ville si spécifiée
-            if ville and enseigne_matiere:
-                profil_ville = (profil.ville or "").strip().lower()
-                if profil_ville and ville not in profil_ville:
-                    # Si la ville ne correspond pas, on vérifie si l'enseignant a des cours dans cette ville
-                    cours_ville = Cours.objects.filter(
-                        departement__ville__iexact=ville, enseignant_principal=profil
-                    )
-                    if not cours_ville.exists():
-                        enseigne_matiere = False
-
-            if enseigne_matiere:
-                # P9.5 : si le Service Client a créé/édité une fiche
-                # Repetiteur pour ce profil sur un cours de cette matière,
-                # elle prime (ville/tarif individualisés) — sinon repli sur
-                # le profil + le tarif par défaut. Une fiche explicitement
-                # marquée indisponible exclut le profil des résultats.
-                fiche = (
-                    Repetiteur.objects.filter(enseignant=profil, cours__matiere__iexact=matiere)
-                    .order_by("-disponible")
-                    .first()
-                )
-                if fiche is not None and not fiche.disponible:
+            ville_affichee = (fiche.ville if fiche is not None else profil.ville) or ""
+            # Ville inconnue : gardé (l'apprenant passe par le Service Client,
+            # qui confirme), mais classé après les villes qui correspondent.
+            if ville and ville_affichee.strip() and not _meme_ville(ville, ville_affichee):
+                if not any(_meme_ville(ville, c.departement.ville) for c in cours_principaux):
                     continue
 
-                if fiche is not None:
-                    whatsapp = fiche.telephone or ""
-                else:
-                    whatsapp = getattr(profil, "whatsapp", None) or profil.phone or ""
-                if not whatsapp.startswith("+237") and whatsapp:
-                    whatsapp = f"+237{whatsapp}"
+            telephone = fiche.telephone if fiche is not None else profil.phone
+            resultats.append(
+                {
+                    "id": profil.id,
+                    "nom": _nom_profil(profil),
+                    "username": profil.user.username,
+                    "matiere": matiere,
+                    "matieres": list(
+                        dict.fromkeys(
+                            _matiere_du_cours(c) for c in [*cours_assures, *(f.cours for f in fiches)]
+                        )
+                    ),
+                    "tarif": fiche.tarif_mensuel if fiche is not None else tarif_defaut,
+                    "whatsapp": _numero_international(telephone),
+                    "avatar": (
+                        request.build_absolute_uri(profil.avatar.url) if profil.avatar else None
+                    ),
+                    "ville": ville_affichee,
+                    "disponible": True,
+                    "niveau": profil.niveau or "",
+                }
+            )
 
-                # Récupérer les matières enseignées
-                matieres_enseignees = []
-                for c in cours_principaux:
-                    if c.matiere and c.matiere not in matieres_enseignees:
-                        matieres_enseignees.append(c.matiere)
-                for c in cours_secondaires:
-                    if c.matiere and c.matiere not in matieres_enseignees:
-                        matieres_enseignees.append(c.matiere)
-
-                resultats.append(
-                    {
-                        "id": profil.id,
-                        "nom": _nom_profil(profil),
-                        "username": profil.user.username,
-                        "matiere": matiere.capitalize(),
-                        "matieres": matieres_enseignees,
-                        "tarif": fiche.tarif_mensuel if fiche is not None else tarif_defaut,
-                        "whatsapp": whatsapp,
-                        "avatar": (
-                            request.build_absolute_uri(profil.avatar.url) if profil.avatar else None
-                        ),
-                        "ville": fiche.ville if fiche is not None else (profil.ville or ""),
-                        "disponible": True,
-                        "niveau": profil.niveau or "",
-                    }
-                )
+        resultats.sort(key=lambda r: (bool(ville) and not r["ville"].strip(), _cle(r["nom"])))
 
         return Response(
             {
