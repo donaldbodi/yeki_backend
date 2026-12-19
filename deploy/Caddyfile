@@ -12,7 +12,13 @@
 
 {$DOMAIN}, yekigroupe.com, api.yekigroupe.com {
 	encode zstd gzip
-	reverse_proxy web:8000
+	# WebSocket du forum : Daphne (service ws). Tout le reste : Gunicorn (web).
+	handle /ws/* {
+		reverse_proxy ws:8000
+	}
+	handle {
+		reverse_proxy web:8000
+	}
 }
 
 www.yekigroupe.com {

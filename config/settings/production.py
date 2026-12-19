@@ -36,10 +36,26 @@ CHANNEL_LAYERS = {
     }
 }
 
-# `DATABASE_URL` vient de docker-compose.prod.yml. Pas de `CONN_MAX_AGE` : Django
-# exige des connexions non persistantes sous ASGI, où chaque requête tourne dans
-# son propre thread — elles s'accumuleraient jusqu'à saturer `max_connections`.
+# `DATABASE_URL` vient de docker-compose.prod.yml. Connexions persistantes
+# seulement pour le service HTTP (Gunicorn, threads stables : au plus
+# workers × threads connexions) via `DB_CONN_MAX_AGE`. Le conteneur WebSocket
+# (ASGI, un thread par requête) garde 0 : sous ASGI elles s'accumuleraient
+# jusqu'à saturer `max_connections`.
 DATABASES = {"default": env.db("DATABASE_URL")}
+DATABASES["default"]["CONN_MAX_AGE"] = env.int("DB_CONN_MAX_AGE", default=0)
+DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
+
+# Cache partagé par Redis : Gunicorn lance plusieurs processus, et un cache
+# mémoire (LocMem) propre à chacun garderait des données périmées après une
+# invalidation faite dans un autre processus. Base Redis 1 : la 0 sert aux
+# WebSockets.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": env("REDIS_URL").rsplit("/", 1)[0] + "/1",
+        "TIMEOUT": 300,
+    }
+}
 
 # ── HTTPS strict / HSTS / cookies sécurisés ─────────────────────────────────
 SECURE_SSL_REDIRECT = True

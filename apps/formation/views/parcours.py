@@ -312,7 +312,19 @@ class AssignAdminView(APIView):
 # (restait IsAuthenticated alors qu'appelé avant connexion, contrairement à
 # ses deux voisins departements_par_parcours/DepartementNiveauxAPIView)
 def liste_parcours(request):
-    parcours = Parcours.objects.select_related("admin").all()
+    # Préchargement : sans lui, chaque département puis chaque cours imbriqué
+    # relançait ses propres requêtes (60 requêtes SQL pour quelques parcours).
+    parcours = (
+        Parcours.objects.select_related("admin__user")
+        .prefetch_related(
+            "departements__cadre__user",
+            "departements__apprenants_autorises",
+            "departements__cours__enseignant_principal__user",
+            "departements__cours__enseignants__user",
+            "departements__cours__lecons",
+        )
+        .order_by("id")
+    )
     type_parcours = request.query_params.get("type_parcours")
     if type_parcours:
         parcours = parcours.filter(type_parcours=type_parcours)

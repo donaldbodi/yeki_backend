@@ -19,12 +19,17 @@ services:
       - caddy_config:/config
     depends_on:
       - web
+      - ws
 
   web:
     build: .
+    image: yeki-web
     restart: unless-stopped
     env_file: .env
     environment:
+      # Connexions Postgres réutilisées d'une requête à l'autre (Gunicorn,
+      # threads stables) : évite d'en ouvrir une nouvelle à chaque appel.
+      DB_CONN_MAX_AGE: "60"
       ALLOWED_HOSTS: ${DOMAIN},yekigroupe.com,api.yekigroupe.com,www.yekigroupe.com
       DOMAIN: ${DOMAIN}
       DATABASE_URL: postgres://yeki:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}@db:5432/yeki
@@ -53,6 +58,23 @@ services:
       retries: 3
       start_period: 60s
 
+  # WebSocket du forum (Daphne). Même image que `web` ; Caddy lui envoie /ws/*.
+  ws:
+    image: yeki-web
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      SERVEUR: ws
+      ALLOWED_HOSTS: ${DOMAIN},yekigroupe.com,api.yekigroupe.com,www.yekigroupe.com
+      DOMAIN: ${DOMAIN}
+      DATABASE_URL: postgres://yeki:${POSTGRES_PASSWORD}@db:5432/yeki
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      - media_data:/app/media
+    depends_on:
+      web:
+        condition: service_healthy
+
   db:
     image: postgres:17-alpine
     restart: unless-stopped
@@ -68,7 +90,8 @@ services:
       timeout: 5s
       retries: 5
 
-  # Uniquement la couche de messages du WebSocket : rien à persister.
+  # Couche de messages du WebSocket et cache partagé entre les processus
+  # Gunicorn : rien à persister.
   redis:
     image: redis:7-alpine
     restart: unless-stopped
