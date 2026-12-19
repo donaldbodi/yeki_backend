@@ -19,6 +19,7 @@ from drf_spectacular.utils import (
 from drf_spectacular.types import OpenApiTypes
 
 from apps.core.models import HistoriqueActivite, AppVersion, ParametreSysteme
+from apps.core.vitrine_textes import LANGUES as LANGUES_VITRINE, TEXTES as TEXTES_VITRINE, langue_de
 from apps.core.pagination import PaginatedListMixin
 from apps.core.serializers import (
     HistoriqueActiviteSerializer,
@@ -47,23 +48,54 @@ def _hote(request) -> str:
     return request.get_host().split(":")[0].lower()
 
 
-def landing(request):
-    version = (
-        AppVersion.objects.filter(platform="android", is_active=True)
+def _derniere_version(platform):
+    return (
+        AppVersion.objects.filter(platform=platform, is_active=True, canal="stable")
         .order_by("-version_code")
         .first()
     )
+
+
+def landing(request):
+    langue = langue_de(request)
+    t = TEXTES_VITRINE[langue]
+    version = _derniere_version("android")
     apk_url = (version.download_url if version else "") or static(APK_PAR_DEFAUT)
     sur_domaine = _hote(request) in (DOMAINE_PRINCIPAL, f"www.{DOMAINE_PRINCIPAL}")
+    url_web = URL_YEKI_WEB if sur_domaine else URL_YEKI_WEB_SECOURS
+
+    # Une carte par plateforme ; une version absente de la base s'affiche
+    # « Bientôt disponible » au clic (jamais de lien mort).
+    plateformes = []
+    for code in ("android", "ios", "desktop", "web"):
+        nom, systeme, action = t["plateformes"][code]
+        if code == "android":
+            url, numero = apk_url, (version.version_name if version else "")
+        elif code == "web":
+            url, numero = url_web, ""
+        else:
+            v = _derniere_version(code)
+            url, numero = (v.download_url, v.version_name) if v and v.download_url else ("", "")
+        plateformes.append(
+            {"code": code, "nom": nom, "systeme": systeme, "action": action, "url": url, "version": numero}
+        )
+
     contexte = {
+        "t": t,
+        "langue": langue,
+        "autre_langue": "en" if langue == "fr" else "fr",
         "url_site": URL_SITE,
-        "url_yeki_web": URL_YEKI_WEB if sur_domaine else URL_YEKI_WEB_SECOURS,
+        "url_yeki_web": url_web,
         "apk_url": apk_url,
         "apk_url_absolu": apk_url if apk_url.startswith("http") else f"{URL_SITE}{apk_url}",
         "version_android": (version.version_name if version else "") or "v1.0.3",
+        "plateformes": plateformes,
         "google_site_verification": settings.GOOGLE_SITE_VERIFICATION,
     }
-    return render(request, "landing-page.html", contexte)
+    reponse = render(request, "landing-page.html", contexte)
+    if request.GET.get("lang") in LANGUES_VITRINE:
+        reponse.set_cookie("yeki_lang", langue, max_age=365 * 24 * 3600, samesite="Lax")
+    return reponse
 
 
 def robots_txt(request):

@@ -17,9 +17,9 @@ def test_calculate_cost_applique_le_pourcentage_configure():
 
     # 1000 tokens input, 500 output — coût de base connu, pas au plancher
     cout = calculate_cost(100_000, 100_000)
-    # base_usd = (100000/1e6)*0.80 + (100000/1e6)*4.00 = 0.08 + 0.40 = 0.48
-    # base_xaf = 0.48 * 600 = 288 ; total = 288 * 1.20 = 345.6 -> int = 345
-    assert cout == 345
+    # Modèle par défaut Claude Haiku 5.5 (0,10 $ / 0,50 $ par million) :
+    # base_usd = 0.1*0.10 + 0.1*0.50 = 0.06 ; base_xaf = 36 ; total = 43.2 -> 43
+    assert cout == 43
 
 
 @pytest.mark.django_db

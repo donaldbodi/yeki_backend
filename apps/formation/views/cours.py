@@ -732,15 +732,25 @@ class MarquerLeconVueView(APIView):
         # Toute erreur inattendue ici doit remonter à EXCEPTION_HANDLER
         # (SERVER_ERROR journalisé avec traceback), pas être reformatée à la
         # main avec le message technique `str(e)` fuité au client.
-        prog, created = ProgressionLecon.objects.update_or_create(
-            apprenant=request.user,
-            lecon=lecon,
-            defaults={
-                "cours": lecon.cours,
-                "pourcentage": pourcentage,
-                "terminee": pourcentage >= 90,
-            },
-        )
+        # Progression monotone : rouvrir une leçon (le client envoie 10 % à
+        # chaque ouverture) ne doit jamais faire redescendre le pourcentage
+        # ni « dé-terminer » une leçon déjà terminée (bug « l'évolution de
+        # l'apprenant est perdue »).
+        with transaction.atomic():
+            prog, created = ProgressionLecon.objects.select_for_update().get_or_create(
+                apprenant=request.user,
+                lecon=lecon,
+                defaults={
+                    "cours": lecon.cours,
+                    "pourcentage": pourcentage,
+                    "terminee": pourcentage >= 90,
+                },
+            )
+            if not created:
+                prog.cours = lecon.cours
+                prog.pourcentage = max(prog.pourcentage or 0, pourcentage)
+                prog.terminee = bool(prog.terminee) or prog.pourcentage >= 90
+                prog.save()
 
         return Response(
             {

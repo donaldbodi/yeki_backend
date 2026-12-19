@@ -1,11 +1,12 @@
-# apps/ia/services.py - Yéki IA (Claude Haiku)
+# apps/ia/services.py - Yéki IA (API Claude, SDK officiel `anthropic`)
 # ═══════════════════════════════════════════════════════════════════════════
 
 import os
 import re
-import sys
 import logging
 import unicodedata
+
+import anthropic
 
 from apps.core.models import ParametreSysteme
 from apps.formation.models import Cours
@@ -19,12 +20,25 @@ logger = logging.getLogger(__name__)
 
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 
-# Tarification Claude (USD) — prix par token facturés par Anthropic, PAS
-# dans la liste de valeurs ParametreSysteme du ticket P2.4 (aucune valeur
-# initiale donnée) : laissés en constantes ici, signalé comme dette
-# technique à traiter dans une tâche dédiée si besoin (docs/AUDIT_BACKEND.md).
-INPUT_TOKEN_PRICE_USD = 0.80
-OUTPUT_TOKEN_PRICE_USD = 4.00
+# Tarification Claude (USD par million de tokens, entrée / sortie), par
+# modèle — prix publics Anthropic. Le modèle se change sans déploiement
+# (ParametreSysteme `modele_ia`) : le tarif suit automatiquement. Un modèle
+# inconnu est facturé au tarif le plus élevé de la table (jamais de
+# sous-facturation silencieuse).
+TARIFS_MODELES_USD = {
+    "claude-haiku-5-5": (0.10, 0.50),
+    "claude-haiku-4-5": (1.00, 5.00),
+    "claude-sonnet-5-5": (2.00, 10.00),
+    "claude-opus-5-5": (4.00, 20.00),
+}
+
+
+def tarif_modele(modele: str) -> tuple:
+    for prefixe, tarif in TARIFS_MODELES_USD.items():
+        if modele.startswith(prefixe):
+            return tarif
+    return max(TARIFS_MODELES_USD.values())
+
 
 # P10.2 : ce plafond BORNE LE COÛT MAXIMAL PAR CONSTRUCTION (voir P10.1 —
 # c'est le mécanisme qui rend le risque résiduel "solde à 20, requête à 60"
@@ -41,10 +55,10 @@ PROMPT_BUDGET_CHARS = 6000
 # P2.4 : ces valeurs viennent de ParametreSysteme (éditables sans
 # redéploiement) — les constantes ci-dessous ne servent plus que de valeur
 # de repli si la ligne n'existe pas encore en base.
-# P10.2 : modèle réévalué (claude-3-5-haiku-20241022 était dépassé) —
-# décision actée avec l'utilisateur : Haiku 4.5, le moins cher, cohérent
-# avec un usage pédagogique à fort volume refacturé à l'apprenant.
-_MODELE_IA_DEFAUT = "claude-haiku-4-5-20251001"
+# Décision actée avec l'utilisateur : la gamme Haiku, la moins chère,
+# cohérente avec un usage pédagogique à fort volume refacturé à
+# l'apprenant — génération actuelle : Claude Haiku 5.5.
+_MODELE_IA_DEFAUT = "claude-haiku-5-5"
 _USD_TO_XAF_DEFAUT = 600
 _COMMISSION_IA_POURCENT_DEFAUT = 20
 _SOLDE_MIN_IA_DEFAUT = 20
@@ -81,24 +95,14 @@ def plancher_prix_ia() -> int:
     return int(ParametreSysteme.get("plancher_prix_ia", default=_PLANCHER_PRIX_IA_DEFAUT))
 
 
-# Tentative d'import de requests
-REQUESTS_AVAILABLE = False
-try:
-    import requests
-
-    REQUESTS_AVAILABLE = True
-    print("✓ Requests disponible", file=sys.stderr)
-except ImportError as e:
-    print(f"✗ Requests non disponible: {e}", file=sys.stderr)
-
-
 def calculate_cost(input_tokens: int, output_tokens: int) -> int:
     """
     Calcule le coût total en FCFA (coût de base Claude + commission Yéki en
     pourcentage, voir commission_yeki_sur_cout ci-dessous).
     """
-    input_cost_usd = (input_tokens / 1_000_000) * INPUT_TOKEN_PRICE_USD
-    output_cost_usd = (output_tokens / 1_000_000) * OUTPUT_TOKEN_PRICE_USD
+    prix_entree, prix_sortie = tarif_modele(modele_ia())
+    input_cost_usd = (input_tokens / 1_000_000) * prix_entree
+    output_cost_usd = (output_tokens / 1_000_000) * prix_sortie
     total_cost_usd = input_cost_usd + output_cost_usd
     cout_base_xaf = total_cost_usd * usd_to_xaf()
     total_cost_xaf = int(cout_base_xaf * (1 + commission_ia_pourcent() / 100))
@@ -178,67 +182,67 @@ def debiter_cout_reel(user, cout_reel: int, description: str = "") -> tuple:
 
 def call_claude_api(system_prompt: str, user_message: str, history: list = None) -> tuple:
     """
-    Appelle l'API Claude directement avec requests.
-    Retourne (réponse, input_tokens, output_tokens, error)
+    Appelle l'API Claude avec le SDK officiel `anthropic`.
+    Retourne (réponse, input_tokens, output_tokens, error).
     """
     if not ANTHROPIC_API_KEY:
         return None, 0, 0, "Clé API Anthropic non configurée"
 
-    if not REQUESTS_AVAILABLE:
-        return None, 0, 0, "Module requests non disponible"
-
-    url = "https://api.anthropic.com/v1/messages"
-
-    headers = {
-        "x-api-key": ANTHROPIC_API_KEY,
-        "anthropic-version": "2023-06-01",
-        "content-type": "application/json",
-    }
-
-    # Construire les messages
+    # Historique (10 derniers messages), en commençant par un message de
+    # l'apprenant ; le message courant est ajouté à la fin.
     messages = []
-
-    # Ajouter l'historique si fourni (max 10 derniers messages)
-    if history:
-        for h in history[-10:]:
-            messages.append({"role": h.get("role", "user"), "content": h.get("content", "")})
-
+    for h in (history or [])[-10:]:
+        role = h.get("role", "user")
+        contenu = (h.get("content") or "").strip()
+        if role not in ("user", "assistant") or not contenu:
+            continue
+        if not messages and role != "user":
+            continue
+        messages.append({"role": role, "content": contenu})
     messages.append({"role": "user", "content": user_message})
 
-    data = {
-        "model": modele_ia(),
-        "max_tokens": MAX_TOKENS_REPONSE,
-        "temperature": 0.7,
-        # Déjà budgété par get_system_prompt (PROMPT_BUDGET_CHARS) — plus
-        # de troncature brutale ici (P10.2 : la coupe post-construction
-        # pouvait supprimer les règles, placées en fin de prompt).
-        "system": system_prompt,
-        "messages": messages,
-    }
-
     try:
-        response = requests.post(url, headers=headers, json=data, timeout=45)
+        reponse = _client_claude().messages.create(
+            model=modele_ia(),
+            max_tokens=MAX_TOKENS_REPONSE,
+            # Explications pédagogiques courtes : effort faible = réponse
+            # rapide et peu coûteuse (le modèle réfléchit moins, voire pas
+            # du tout sur les questions simples).
+            output_config={"effort": "low"},
+            # Déjà budgété par get_system_prompt (PROMPT_BUDGET_CHARS).
+            system=system_prompt,
+            messages=messages,
+        )
+    except anthropic.RateLimitError:
+        logger.warning("Claude API : limite de débit atteinte")
+        return None, 0, 0, "Limite de débit de l'API Claude"
+    except anthropic.APIStatusError as e:
+        logger.error("Claude API : erreur %s (%s)", e.status_code, getattr(e, "request_id", ""))
+        return None, 0, 0, f"API error {e.status_code}"
+    except anthropic.APIConnectionError:
+        logger.exception("Claude API : échec réseau")
+        return None, 0, 0, "Connexion à l'API Claude impossible"
 
-        if response.status_code == 200:
-            result = response.json()
-            text = result.get("content", [{}])[0].get("text", "")
-            usage = result.get("usage", {})
-            input_tokens = usage.get("input_tokens", 0)
-            output_tokens = usage.get("output_tokens", 0)
-            return text, input_tokens, output_tokens, None
-        else:
-            error_msg = f"API error {response.status_code}: {response.text[:200]}"
-            logger.error(error_msg)
-            return None, 0, 0, error_msg
+    usage = reponse.usage
+    entree, sortie = usage.input_tokens or 0, usage.output_tokens or 0
+    if reponse.stop_reason == "refusal":
+        # Refus de sécurité : rien d'utile à facturer à l'apprenant.
+        logger.warning("Claude API : refus (%s)", getattr(reponse.stop_details, "category", None))
+        return None, entree, sortie, "Requête refusée par le modèle"
+    texte = "".join(b.text for b in reponse.content if b.type == "text").strip()
+    if not texte:
+        return None, entree, sortie, f"Réponse vide (stop_reason={reponse.stop_reason})"
+    return texte, entree, sortie, None
 
-    except requests.exceptions.Timeout:
-        return None, 0, 0, "Timeout de l'API Claude"
-    except requests.exceptions.RequestException as e:
-        logger.exception("Claude API : échec réseau/HTTP")
-        return None, 0, 0, str(e)
-    except (KeyError, IndexError, ValueError) as e:
-        logger.exception("Claude API : réponse inattendue")
-        return None, 0, 0, str(e)
+
+_CLIENT_CLAUDE = None
+
+
+def _client_claude():
+    global _CLIENT_CLAUDE
+    if _CLIENT_CLAUDE is None:
+        _CLIENT_CLAUDE = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY, timeout=60.0, max_retries=2)
+    return _CLIENT_CLAUDE
 
 
 def get_cours_contexte_complet(cours_id: int, max_chars: int = PROMPT_BUDGET_CHARS) -> str:

@@ -7,6 +7,8 @@ Django==5.2.4
 djangorestframework==3.16.0
 django-cors-headers==4.9.0
 requests==2.34.2
+# Yéki IA : SDK officiel de l'API Claude.
+anthropic==2.23.0
 django-environ==0.14.0
 psycopg2-binary==2.9.12
 python-dateutil==2.9.0.post0

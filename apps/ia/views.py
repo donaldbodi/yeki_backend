@@ -16,7 +16,6 @@ from apps.paiement.models import Paiement
 from apps.ia.models import YekiIAChatHistorique
 from apps.ia.services import (
     ANTHROPIC_API_KEY,
-    REQUESTS_AVAILABLE,
     solde_min_ia,
     calculate_cost,
     estimer_fourchette_cout,
@@ -222,6 +221,7 @@ class YekiIAChatAvecHistoriqueView(APIView):
         # 7. Récupération de l'historique pour le contexte
         historique = list(
             YekiIAChatHistorique.objects.filter(apprenant=request.user, cours=cours)
+            .exclude(pk=user_msg.pk)  # déjà envoyé comme message courant
             .order_by("-cree_le")[:10]
             .values("role", "contenu")
         )
@@ -238,7 +238,7 @@ class YekiIAChatAvecHistoriqueView(APIView):
         output_tokens = 0
         error_msg = None
 
-        if ANTHROPIC_API_KEY and REQUESTS_AVAILABLE:
+        if ANTHROPIC_API_KEY:
             texte_ia, input_tokens, output_tokens, error_msg = call_claude_api(
                 system_prompt, message, historique
             )

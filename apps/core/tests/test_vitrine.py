@@ -55,3 +55,41 @@ def test_balise_google_site_verification(client, settings):
     settings.GOOGLE_SITE_VERIFICATION = "jeton-test"
     html = client.get("/", HTTP_HOST="yekigroupe.com").content.decode()
     assert '<meta name="google-site-verification" content="jeton-test">' in html
+
+
+def test_accueil_en_anglais_et_cookie_de_langue(client):
+    reponse = client.get("/?lang=en", HTTP_HOST="yekigroupe.com")
+    html = reponse.content.decode()
+    assert '<html lang="en">' in html
+    assert "educational social network" in html
+    assert reponse.cookies["yeki_lang"].value == "en"
+    # Le cookie est ensuite respecté sans paramètre.
+    client.cookies["yeki_lang"] = "en"
+    assert '<html lang="en">' in client.get("/", HTTP_HOST="yekigroupe.com").content.decode()
+
+
+def test_langue_du_navigateur(client):
+    html = client.get("/", HTTP_HOST="yekigroupe.com", HTTP_ACCEPT_LANGUAGE="en-US,en;q=0.9").content.decode()
+    assert '<html lang="en">' in html
+
+
+def test_versions_absentes_annoncees_bientot_disponibles(client):
+    html = client.get("/", HTTP_HOST="yekigroupe.com").content.decode()
+    for code in ("android", "ios", "desktop", "web"):
+        assert f'data-plateforme="{code}"' in html
+    # iOS et ordinateur pas encore publiés : bouton « Bientôt disponible ».
+    assert html.count("data-bientot") == 2
+    AppVersion.objects.create(
+        platform="ios", canal="stable", version_code=1, version_name="v1.0.0",
+        download_url="https://cdn.exemple.test/yeki.ipa", min_version_code=1, is_active=True,
+    )
+    html = client.get("/", HTTP_HOST="yekigroupe.com").content.decode()
+    assert html.count("data-bientot") == 1
+    assert 'href="https://cdn.exemple.test/yeki.ipa"' in html
+
+
+def test_aucune_mention_de_pays_ou_de_langue_reservee(client):
+    for lang in ("fr", "en"):
+        html = client.get(f"/?lang={lang}", HTTP_HOST="yekigroupe.com").content.decode().lower()
+        for mot in ("cameroun", "cameroon", "francophone"):
+            assert mot not in html
