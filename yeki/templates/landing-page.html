@@ -12,7 +12,7 @@
   <link rel="alternate" hreflang="fr" href="{{ url_site }}/?lang=fr">
   <link rel="alternate" hreflang="en" href="{{ url_site }}/?lang=en">
   <link rel="alternate" hreflang="x-default" href="{{ url_site }}/">
-  <meta name="theme-color" content="#F1EBE2">
+  <meta name="theme-color" content="#EFF4F8">
   {% if google_site_verification %}<meta name="google-site-verification" content="{{ google_site_verification }}">{% endif %}
 
   <meta property="og:type" content="website">
@@ -31,6 +31,7 @@
   <link rel="icon" type="image/png" href="{% static 'img/favicon.png' %}">
   <link rel="apple-touch-icon" href="{% static 'img/apple-touch-icon.png' %}">
 
+  {% if url_yeki_web %}<link rel="preconnect" href="{{ url_yeki_web }}">{% endif %}
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -86,7 +87,7 @@
 <header class="nav" id="nav">
   <div class="conteneur nav__ligne">
     <a href="/" class="marque" aria-label="Yéki">
-      <img src="{% static 'img/yeki_logo_icon_transparent.png' %}" alt="" width="40" height="40">
+      <img src="{% static 'img/yeki_logo_couleur.png' %}" alt="" width="40" height="40">
       <span>Yéki</span>
     </a>
     <nav class="nav__liens" aria-label="Navigation">
@@ -287,7 +288,7 @@
   <!-- ═══ APPEL FINAL ═══ -->
   <section class="section appel">
     <div class="conteneur revele">
-      <img src="{% static 'img/yeki_logo_icon_transparent.png' %}" alt="" width="72" height="72" class="appel__logo">
+      <img src="{% static 'img/yeki_logo_couleur.png' %}" alt="" width="72" height="72" class="appel__logo" loading="lazy">
       <h2>{{ t.appel_titre }}</h2>
       <p>{{ t.appel_texte }}</p>
       <div class="heros__ctas centre">
@@ -301,7 +302,7 @@
 <footer class="pied">
   <div class="conteneur pied__grille">
     <div>
-      <a href="/" class="marque"><img src="{% static 'img/yeki_logo_icon_transparent.png' %}" alt="" width="36" height="36"><span>Yéki</span></a>
+      <a href="/" class="marque"><img src="{% static 'img/yeki_logo_couleur.png' %}" alt="" width="36" height="36" loading="lazy"><span>Yéki</span></a>
       <p>{{ t.pied_texte }}</p>
     </div>
     <div>
@@ -324,6 +325,10 @@
 <div class="toast" id="toast" role="status" aria-live="polite" hidden>
   <p>{{ t.tel_bientot_message }}</p>
   <button type="button" id="toast-fermer" aria-label="{{ t.fermer }}">×</button>
+</div>
+
+<div class="passage" id="passage" data-yeki-web="{{ url_yeki_web }}" aria-hidden="true">
+  <img src="{% static 'img/yeki_logo_couleur.png' %}" alt="" width="96" height="96" loading="lazy">
 </div>
 
 <script src="{% static 'js/vitrine.js' %}" defer></script>

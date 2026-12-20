@@ -237,9 +237,10 @@ class YekiIAChatAvecHistoriqueView(APIView):
         input_tokens = 0
         output_tokens = 0
         error_msg = None
+        modele_servi = None
 
         if ANTHROPIC_API_KEY:
-            texte_ia, input_tokens, output_tokens, error_msg = call_claude_api(
+            texte_ia, input_tokens, output_tokens, error_msg, modele_servi = call_claude_api(
                 system_prompt, message, historique
             )
 
@@ -262,7 +263,7 @@ class YekiIAChatAvecHistoriqueView(APIView):
 
         # 11. Calcul du coût RÉEL (à partir des tokens effectivement
         # consommés, renvoyés par l'API) puis débit UNIQUE.
-        cout_reel = calculate_cost(input_tokens, output_tokens)
+        cout_reel = calculate_cost(input_tokens, output_tokens, modele_servi)
         debit_ok, solde_final = debiter_cout_reel(
             request.user, cout_reel, f"Yeki IA - Cours: {cours.titre}"
         )

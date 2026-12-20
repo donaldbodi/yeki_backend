@@ -29,15 +29,31 @@ TARIFS_MODELES_USD = {
     "claude-haiku-5-5": (0.10, 0.50),
     "claude-haiku-4-5": (1.00, 5.00),
     "claude-sonnet-5-5": (2.00, 10.00),
+    "claude-sonnet-5": (2.00, 10.00),
     "claude-opus-5-5": (4.00, 20.00),
+    "claude-opus-5": (5.00, 25.00),
+    "claude-opus-4-8": (5.00, 25.00),
 }
 
 
 def tarif_modele(modele: str) -> tuple:
-    for prefixe, tarif in TARIFS_MODELES_USD.items():
-        if modele.startswith(prefixe):
-            return tarif
+    # Préfixe le plus long d'abord : "claude-sonnet-5-5" avant "claude-sonnet-5".
+    for prefixe in sorted(TARIFS_MODELES_USD, key=len, reverse=True):
+        if (modele or "").startswith(prefixe):
+            return TARIFS_MODELES_USD[prefixe]
     return max(TARIFS_MODELES_USD.values())
+
+
+# Modèles pour lesquels l'API propose le repli côté serveur : si le modèle
+# refuse une question (ex. classifieur « bio » sur un cours de SVT ou de
+# chimie), l'API relance la même requête sur un autre modèle dans le même
+# appel. La gamme Haiku n'a pas de repli serveur (le paramètre y est refusé).
+MODELES_AVEC_REPLI = ("claude-sonnet-5-5", "claude-opus-5-5")
+BETA_REPLI = "server-side-fallback-2026-07-01"
+
+
+def repli_disponible(modele: str) -> bool:
+    return (modele or "").startswith(MODELES_AVEC_REPLI)
 
 
 # P10.2 : ce plafond BORNE LE COÛT MAXIMAL PAR CONSTRUCTION (voir P10.1 —
@@ -55,13 +71,13 @@ PROMPT_BUDGET_CHARS = 6000
 # P2.4 : ces valeurs viennent de ParametreSysteme (éditables sans
 # redéploiement) — les constantes ci-dessous ne servent plus que de valeur
 # de repli si la ligne n'existe pas encore en base.
-# Décision actée avec l'utilisateur : la gamme Haiku, la moins chère,
-# cohérente avec un usage pédagogique à fort volume refacturé à
-# l'apprenant — génération actuelle : Claude Haiku 5.5.
-_MODELE_IA_DEFAUT = "claude-haiku-5-5"
+# Décision actée avec l'utilisateur (décembre 2026) : Claude Sonnet 5.5,
+# meilleure qualité d'explication que la gamme Haiku, refacturé à
+# l'apprenant au coût réel + commission.
+_MODELE_IA_DEFAUT = "claude-sonnet-5-5"
 _USD_TO_XAF_DEFAUT = 600
 _COMMISSION_IA_POURCENT_DEFAUT = 20
-_SOLDE_MIN_IA_DEFAUT = 20
+_SOLDE_MIN_IA_DEFAUT = 10
 # Bug corrigé (business plan §4.5.2, déjà signalé par le CDC) :
 # `calculate_cost()` réutilisait `solde_min_ia` (20 FCFA, un seuil
 # d'ACCÈS — solde minimum pour avoir le droit d'utiliser l'IA) comme
@@ -70,7 +86,7 @@ _SOLDE_MIN_IA_DEFAUT = 20
 # `solde_min_ia` reste inchangé (vérifié dans verifier_solde_suffisant),
 # `plancher_prix_ia` est le vrai plancher de prix (coût réel + 20%,
 # jamais en dessous de ce montant).
-_PLANCHER_PRIX_IA_DEFAUT = 1
+_PLANCHER_PRIX_IA_DEFAUT = 5
 
 
 def modele_ia() -> str:
@@ -95,12 +111,14 @@ def plancher_prix_ia() -> int:
     return int(ParametreSysteme.get("plancher_prix_ia", default=_PLANCHER_PRIX_IA_DEFAUT))
 
 
-def calculate_cost(input_tokens: int, output_tokens: int) -> int:
+def calculate_cost(input_tokens: int, output_tokens: int, modele: str = None) -> int:
     """
     Calcule le coût total en FCFA (coût de base Claude + commission Yéki en
-    pourcentage, voir commission_yeki_sur_cout ci-dessous).
+    pourcentage, voir commission_yeki_sur_cout ci-dessous). `modele` : le
+    modèle qui a réellement répondu (différent de `modele_ia()` si le repli
+    serveur a pris le relais) ; par défaut le modèle configuré.
     """
-    prix_entree, prix_sortie = tarif_modele(modele_ia())
+    prix_entree, prix_sortie = tarif_modele(modele or modele_ia())
     input_cost_usd = (input_tokens / 1_000_000) * prix_entree
     output_cost_usd = (output_tokens / 1_000_000) * prix_sortie
     total_cost_usd = input_cost_usd + output_cost_usd
@@ -183,10 +201,11 @@ def debiter_cout_reel(user, cout_reel: int, description: str = "") -> tuple:
 def call_claude_api(system_prompt: str, user_message: str, history: list = None) -> tuple:
     """
     Appelle l'API Claude avec le SDK officiel `anthropic`.
-    Retourne (réponse, input_tokens, output_tokens, error).
+    Retourne (réponse, input_tokens, output_tokens, error, modele_servi).
     """
+    modele = modele_ia()
     if not ANTHROPIC_API_KEY:
-        return None, 0, 0, "Clé API Anthropic non configurée"
+        return None, 0, 0, "Clé API Anthropic non configurée", modele
 
     # Historique (10 derniers messages), en commençant par un message de
     # l'apprenant ; le message courant est ajouté à la fin.
@@ -201,38 +220,53 @@ def call_claude_api(system_prompt: str, user_message: str, history: list = None)
         messages.append({"role": role, "content": contenu})
     messages.append({"role": "user", "content": user_message})
 
+    parametres = dict(
+        model=modele,
+        max_tokens=MAX_TOKENS_REPONSE,
+        # Explications pédagogiques courtes : effort faible = réponse
+        # rapide et peu coûteuse (le modèle réfléchit moins, voire pas
+        # du tout sur les questions simples).
+        output_config={"effort": "low"},
+        # Déjà budgété par get_system_prompt (PROMPT_BUDGET_CHARS).
+        system=system_prompt,
+        messages=messages,
+    )
     try:
-        reponse = _client_claude().messages.create(
-            model=modele_ia(),
-            max_tokens=MAX_TOKENS_REPONSE,
-            # Explications pédagogiques courtes : effort faible = réponse
-            # rapide et peu coûteuse (le modèle réfléchit moins, voire pas
-            # du tout sur les questions simples).
-            output_config={"effort": "low"},
-            # Déjà budgété par get_system_prompt (PROMPT_BUDGET_CHARS).
-            system=system_prompt,
-            messages=messages,
-        )
+        if repli_disponible(modele):
+            # Repli serveur : en cas de refus, l'API choisit elle-même le
+            # modèle de relais selon la catégorie du refus.
+            reponse = _client_claude().beta.messages.create(
+                betas=[BETA_REPLI], fallbacks="default", **parametres
+            )
+        else:
+            reponse = _client_claude().messages.create(**parametres)
     except anthropic.RateLimitError:
         logger.warning("Claude API : limite de débit atteinte")
-        return None, 0, 0, "Limite de débit de l'API Claude"
+        return None, 0, 0, "Limite de débit de l'API Claude", modele
     except anthropic.APIStatusError as e:
         logger.error("Claude API : erreur %s (%s)", e.status_code, getattr(e, "request_id", ""))
-        return None, 0, 0, f"API error {e.status_code}"
+        return None, 0, 0, f"API error {e.status_code}", modele
     except anthropic.APIConnectionError:
         logger.exception("Claude API : échec réseau")
-        return None, 0, 0, "Connexion à l'API Claude impossible"
+        return None, 0, 0, "Connexion à l'API Claude impossible", modele
 
+    # Modèle qui a réellement répondu (le relais, si le repli a servi) :
+    # c'est lui qui est facturé.
+    modele_servi = getattr(reponse, "model", None) or modele
+    if not isinstance(modele_servi, str):
+        modele_servi = modele
+    if modele_servi != modele:
+        logger.info("Claude API : réponse servie par le repli %s", modele_servi)
     usage = reponse.usage
     entree, sortie = usage.input_tokens or 0, usage.output_tokens or 0
     if reponse.stop_reason == "refusal":
-        # Refus de sécurité : rien d'utile à facturer à l'apprenant.
+        # Refus de sécurité (repli compris) : rien d'utile à facturer.
         logger.warning("Claude API : refus (%s)", getattr(reponse.stop_details, "category", None))
-        return None, entree, sortie, "Requête refusée par le modèle"
+        return None, entree, sortie, "Requête refusée par le modèle", modele_servi
     texte = "".join(b.text for b in reponse.content if b.type == "text").strip()
     if not texte:
-        return None, entree, sortie, f"Réponse vide (stop_reason={reponse.stop_reason})"
-    return texte, entree, sortie, None
+        return None, entree, sortie, f"Réponse vide (stop_reason={reponse.stop_reason})", modele_servi
+    return texte, entree, sortie, None, modele_servi
 
 
 _CLIENT_CLAUDE = None

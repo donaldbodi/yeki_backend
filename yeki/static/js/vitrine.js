@@ -70,4 +70,52 @@
   };
   document.querySelectorAll('[data-bientot]').forEach(function (b) { b.addEventListener('click', montrerToast); });
   document.getElementById('toast-fermer').addEventListener('click', function () { toast.hidden = true; });
+
+  // ── Passage fluide vers Yéki Web ───────────────────────────
+  // 1) Dès que l'utilisateur vise un lien Yéki Web (survol, toucher,
+  //    clavier), le navigateur commence à télécharger l'application en
+  //    arrière-plan (même site yekigroupe.com : le cache est réutilisé).
+  // 2) Au clic, un voile bleu nuit avec le logo, identique à l'écran de
+  //    démarrage de l'application, recouvre la page : on passe du site à
+  //    l'application sans flash blanc ni changement d'ambiance.
+  var passage = document.getElementById('passage');
+  var urlWeb = passage && passage.getAttribute('data-yeki-web');
+  if (passage && urlWeb) {
+    var base = urlWeb.replace(/\/+$/, '');
+    var lienEstWeb = function (a) { return a.href && a.href.replace(/\/+$/, '') === base; };
+    var liensWeb = Array.prototype.filter.call(document.querySelectorAll('a[href]'), lienEstWeb);
+
+    var dejaPrecharge = false;
+    var precharger = function () {
+      if (dejaPrecharge) return;
+      dejaPrecharge = true;
+      var economie = navigator.connection && (navigator.connection.saveData || /2g/.test(navigator.connection.effectiveType || ''));
+      if (economie) return; // forfait limité : on ne télécharge rien d'avance
+      ['/flutter_bootstrap.js', '/main.dart.js'].forEach(function (chemin) {
+        var l = document.createElement('link');
+        l.rel = 'prefetch';
+        l.href = base + chemin;
+        document.head.appendChild(l);
+      });
+    };
+
+    var reduit = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    liensWeb.forEach(function (a) {
+      a.addEventListener('pointerenter', precharger, { passive: true });
+      a.addEventListener('touchstart', precharger, { passive: true });
+      a.addEventListener('focus', precharger);
+      a.addEventListener('click', function (e) {
+        // Nouvel onglet, clic molette ou touches de modification : comportement normal.
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        if (a.target && a.target !== '_self') return;
+        e.preventDefault();
+        precharger();
+        passage.classList.add('actif');
+        setTimeout(function () { window.location.href = a.href; }, reduit ? 0 : 260);
+      });
+    });
+
+    // Retour arrière depuis l'application (cache de navigation) : on retire le voile.
+    window.addEventListener('pageshow', function () { passage.classList.remove('actif'); });
+  }
 })();

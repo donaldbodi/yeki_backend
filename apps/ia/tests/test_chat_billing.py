@@ -41,7 +41,7 @@ def test_debit_unique_sur_le_cout_reel_pas_une_estimation(client_apprenant, user
     with patch("apps.ia.views.ANTHROPIC_API_KEY", "test-key"), patch(
         "apps.ia.views.call_claude_api"
     ) as mock_claude:
-        mock_claude.return_value = ("Réponse détaillée de Claude.", 5000, 2000, None)
+        mock_claude.return_value = ("Réponse détaillée de Claude.", 5000, 2000, None, "claude-sonnet-5-5")
         response = client_apprenant.post(
             _url_chat(cours.id), {"message": "Explique les dérivées"}, format="json"
         )
@@ -65,7 +65,7 @@ def test_commission_creditee_sur_le_cout_reel(client_apprenant, user_apprenant, 
     with patch("apps.ia.views.ANTHROPIC_API_KEY", "test-key"), patch(
         "apps.ia.views.call_claude_api"
     ) as mock_claude:
-        mock_claude.return_value = ("Réponse.", 5000, 2000, None)
+        mock_claude.return_value = ("Réponse.", 5000, 2000, None, "claude-sonnet-5-5")
         client_apprenant.post(_url_chat(cours.id), {"message": "Question"}, format="json")
 
     cout_reel = calculate_cost(5000, 2000)
@@ -79,7 +79,7 @@ def test_echec_api_zero_debit_zero_message_assistant(client_apprenant, user_appr
     _wallet(user_apprenant, 1000)
 
     with patch("apps.ia.views.call_claude_api") as mock_claude:
-        mock_claude.return_value = (None, 0, 0, "Timeout de l'API Claude")
+        mock_claude.return_value = (None, 0, 0, "Timeout de l'API Claude", "claude-sonnet-5-5")
         response = client_apprenant.post(
             _url_chat(cours.id), {"message": "Question"}, format="json"
         )
