@@ -7,7 +7,8 @@
 #   yekigroupe.com      → site vitrine + API (Django)
 #   api.yekigroupe.com  → API (Django)
 #   www.yekigroupe.com  → redirection permanente vers yekigroupe.com
-#   app.yekigroupe.com  → Yéki Web (build Flutter publié sur Firebase Hosting)
+#   app.yekigroupe.com  → servi directement par Firebase Hosting (DNS vers Firebase,
+#                         plus de relais ici)
 # {$DOMAIN} (sslip.io) reste servi : les versions installées de l'app l'utilisent.
 
 {$DOMAIN}, yekigroupe.com, api.yekigroupe.com {
@@ -23,11 +24,4 @@
 
 www.yekigroupe.com {
 	redir https://yekigroupe.com{uri} permanent
-}
-
-app.yekigroupe.com {
-	encode zstd gzip
-	reverse_proxy https://yeki-84b1a.web.app {
-		header_up Host yeki-84b1a.web.app
-	}
 }
