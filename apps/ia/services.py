@@ -165,11 +165,15 @@ def verifier_solde_suffisant(user) -> tuple:
     wallet = YekiWallet.get_or_create_wallet(user)
     solde_min = solde_min_ia()
     if wallet.solde < solde_min:
-        return (
-            False,
-            wallet.solde,
-            f"Solde minimum requis: {solde_min} FCFA. Votre solde: {wallet.solde} FCFA.",
-        )
+        if wallet.solde < 0:
+            message = (
+                f"Vous avez une dette de {-wallet.solde} FCFA (dernière réponse plus chère "
+                f"que votre solde). Rechargez votre compte pour la rembourser : il faut "
+                f"au moins {solde_min} FCFA de solde pour utiliser Yéki IA."
+            )
+        else:
+            message = f"Solde minimum requis: {solde_min} FCFA. Votre solde: {wallet.solde} FCFA."
+        return False, wallet.solde, message
     return True, wallet.solde, ""
 
 
@@ -186,7 +190,11 @@ def debiter_cout_reel(user, cout_reel: int, description: str = "") -> tuple:
     Retourne (succes, solde_apres).
     """
     wallet = YekiWallet.get_or_create_wallet(user)
-    succes = wallet.debiter(cout_reel, description)
+    # Décision de l'utilisateur : le coût réel est TOUJOURS prélevé, même
+    # au-delà du solde (le solde devient négatif = dette, remboursée par la
+    # prochaine recharge ; `verifier_solde_suffisant` bloque l'IA tant que
+    # le solde reste sous le minimum).
+    succes = wallet.debiter(cout_reel, description, autoriser_dette=True)
     if succes:
         try:
             YekiCompteIA.crediter_commission(commission_yeki_sur_cout(cout_reel))

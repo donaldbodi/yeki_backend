@@ -107,3 +107,46 @@ def test_solde_insuffisant_402_avant_tout_appel_claude(client_apprenant, user_ap
     assert "cout_estime_max" in response.data
     wallet = YekiWallet.get_or_create_wallet(user_apprenant)
     assert wallet.solde == 5
+
+
+@pytest.mark.django_db
+def test_reponse_plus_chere_que_le_solde_cree_une_dette(client_apprenant, user_apprenant, cours):
+    """Décision de l'utilisateur : le coût réel est toujours prélevé ; si le
+    solde ne suffit pas, il devient négatif (dette) au lieu d'offrir la
+    réponse gratuitement."""
+    _wallet(user_apprenant, 25)
+    with patch("apps.ia.views.ANTHROPIC_API_KEY", "test-key"), patch(
+        "apps.ia.views.call_claude_api"
+    ) as mock_claude:
+        mock_claude.return_value = ("Longue réponse.", 50_000, 2000, None, "claude-sonnet-5-5")
+        response = client_apprenant.post(_url_chat(cours.id), {"message": "Question"}, format="json")
+
+    assert response.status_code == 200
+    cout = calculate_cost(50_000, 2000, "claude-sonnet-5-5")
+    assert cout > 25
+    wallet = YekiWallet.get_or_create_wallet(user_apprenant)
+    assert wallet.solde == 25 - cout < 0
+
+
+@pytest.mark.django_db
+def test_dette_bloque_l_ia_jusqu_a_la_recharge(client_apprenant, user_apprenant, cours):
+    _wallet(user_apprenant, -40)
+    with patch("apps.ia.views.call_claude_api") as mock_claude:
+        response = client_apprenant.post(_url_chat(cours.id), {"message": "Question"}, format="json")
+        mock_claude.assert_not_called()
+    assert response.status_code == 402
+    assert "dette de 40 FCFA" in response.data["detail"]
+
+    # La recharge rembourse d'abord la dette.
+    wallet = YekiWallet.get_or_create_wallet(user_apprenant)
+    wallet.crediter(100, "Recharge")
+    wallet.refresh_from_db()
+    assert wallet.solde == 60
+
+
+@pytest.mark.django_db
+def test_les_autres_achats_refusent_toujours_un_solde_insuffisant(user_apprenant):
+    wallet = _wallet(user_apprenant, 10)
+    assert wallet.debiter(50, "Achat") is False
+    wallet.refresh_from_db()
+    assert wallet.solde == 10

@@ -240,7 +240,11 @@ class YekiWallet(models.Model):
     """Portefeuille rechargeable de l'utilisateur."""
 
     utilisateur = models.OneToOneField(User, on_delete=models.CASCADE, related_name="wallet")
-    solde = models.PositiveIntegerField(default=0, help_text="Solde en FCFA")
+    # Peut devenir négatif (dette) : seule une réponse Yéki IA plus chère
+    # que le solde restant peut y mener (voir `debiter(autoriser_dette=True)`).
+    # La dette est remboursée par la prochaine recharge ; tous les autres
+    # achats exigent un solde suffisant (`peut_debiter`).
+    solde = models.IntegerField(default=0, help_text="Solde en FCFA (négatif = dette)")
     total_recharge = models.PositiveIntegerField(default=0)
     total_depense = models.PositiveIntegerField(default=0)
     cree_le = models.DateTimeField(auto_now_add=True)
@@ -257,8 +261,11 @@ class YekiWallet(models.Model):
         return self.solde >= montant
 
     @transaction.atomic
-    def debiter(self, montant: int, description: str = "") -> bool:
-        if not self.peut_debiter(montant):
+    def debiter(self, montant: int, description: str = "", autoriser_dette: bool = False) -> bool:
+        """`autoriser_dette` : le débit passe même si le solde ne suffit pas
+        (le solde devient négatif) — réservé au coût réel d'une réponse Yéki
+        IA, déjà générée et déjà payée par Yéki au fournisseur."""
+        if not autoriser_dette and not self.peut_debiter(montant):
             return False
         self.solde -= montant
         self.total_depense += montant
