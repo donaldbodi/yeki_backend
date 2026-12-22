@@ -1,7 +1,7 @@
 import uuid
 import logging
 
-from django.db import transaction
+from django.db import models, transaction
 from django.shortcuts import get_object_or_404
 
 from rest_framework.views import APIView
@@ -13,7 +13,9 @@ from apps.accounts.models import Profile
 from apps.core.pagination import PaginatedListMixin
 from apps.formation.models import Cours
 from apps.paiement.models import Paiement
-from apps.ia.models import YekiIAChatHistorique
+from django.utils import timezone
+
+from apps.ia.models import ReponseIAPartagee, YekiIAChatHistorique
 from apps.ia.services import (
     ANTHROPIC_API_KEY,
     solde_min_ia,
@@ -23,6 +25,9 @@ from apps.ia.services import (
     get_system_prompt,
     verifier_solde_suffisant,
     debiter_cout_reel,
+    cle_reponse_partagee,
+    plancher_prix_ia,
+    question_partageable,
 )
 
 from drf_spectacular.utils import extend_schema, extend_schema_view
@@ -232,6 +237,19 @@ class YekiIAChatAvecHistoriqueView(APIView):
             cours_id, niveau_apprenant, source, source_titre, type_departement
         )
 
+        # 8 bis. Même question déjà posée dans les mêmes conditions par un
+        # apprenant : sa réponse est servie sans appeler Claude, au prix
+        # plancher (voir ReponseIAPartagee).
+        cle_partage = (
+            cle_reponse_partagee(system_prompt, message, cours)
+            if question_partageable(message, image_file, audio_file)
+            else None
+        )
+        if cle_partage:
+            partagee = ReponseIAPartagee.objects.select_for_update().filter(cle=cle_partage).first()
+            if partagee:
+                return self._servir_reponse_partagee(request, cours, user_msg, partagee, solde_avant)
+
         # 9. Appel à l'API Claude — AUCUN DÉBIT AVANT CE POINT.
         texte_ia = None
         input_tokens = 0
@@ -296,6 +314,19 @@ class YekiIAChatAvecHistoriqueView(APIView):
             tokens_output=output_tokens,
         )
 
+        # 13 bis. Réponse gardée pour les autres apprenants, seulement si
+        # la question ne s'appuyait sur aucun échange précédent.
+        if cle_partage and not historique:
+            ReponseIAPartagee.objects.get_or_create(
+                cle=cle_partage,
+                defaults={
+                    "cours": cours,
+                    "question": message,
+                    "reponse": texte_ia,
+                    "modele": modele_servi or "",
+                },
+            )
+
         # 14. Enregistrement du paiement
         try:
             Paiement.objects.create(
@@ -324,5 +355,44 @@ class YekiIAChatAvecHistoriqueView(APIView):
                 "solde_avant": solde_avant,
                 "solde_restant": solde_final,
                 "debit_ok": debit_ok,
+                "reponse_partagee": False,
+            }
+        )
+
+    @staticmethod
+    def _servir_reponse_partagee(request, cours, user_msg, partagee, solde_avant):
+        prix = plancher_prix_ia()
+        debit_ok, solde_final = debiter_cout_reel(
+            request.user, prix, f"Yeki IA - Cours: {cours.titre} (réponse déjà disponible)", commission=prix
+        )
+        assistant_msg = YekiIAChatHistorique.objects.create(
+            apprenant=request.user, cours=cours, role="assistant", contenu=partagee.reponse
+        )
+        ReponseIAPartagee.objects.filter(pk=partagee.pk).update(
+            nb_reutilisations=models.F("nb_reutilisations") + 1, reutilisee_le=timezone.now()
+        )
+        try:
+            Paiement.objects.create(
+                utilisateur=request.user,
+                type_paiement="ia_request",
+                moyen="wallet",
+                montant=prix,
+                statut="succes" if debit_ok else "echec",
+                transaction_id=f"IA-{uuid.uuid4().hex[:10].upper()}",
+            )
+        except Exception:
+            logger.exception("Erreur enregistrement paiement IA (réponse partagée)")
+        return Response(
+            {
+                "reponse": partagee.reponse,
+                "message_id": user_msg.id,
+                "assistant_id": assistant_msg.id,
+                "tokens_input": 0,
+                "tokens_output": 0,
+                "cout_xaf": prix,
+                "solde_avant": solde_avant,
+                "solde_restant": solde_final if debit_ok else solde_avant,
+                "debit_ok": debit_ok,
+                "reponse_partagee": True,
             }
         )

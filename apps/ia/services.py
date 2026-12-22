@@ -177,7 +177,46 @@ def verifier_solde_suffisant(user) -> tuple:
     return True, wallet.solde, ""
 
 
-def debiter_cout_reel(user, cout_reel: int, description: str = "") -> tuple:
+# ── Réponses partagées entre apprenants ────────────────────────────────
+# Une question posée à l'identique, dans les mêmes conditions, reçoit la
+# réponse déjà donnée par Claude, au prix plancher. « Mêmes conditions » :
+# même prompt système (cours et ses documents, source, niveau, type de
+# département) et même question, sans image ni audio. Les questions très
+# courtes (« et pourquoi ? ») dépendent de la conversation : jamais partagées.
+QUESTION_PARTAGEABLE_MIN_CARACTERES = 20
+QUESTION_PARTAGEABLE_MIN_MOTS = 4
+
+
+def normaliser_question(message: str) -> str:
+    texte = " ".join(message.casefold().split())
+    return texte.rstrip(" ?!.…").strip()
+
+
+def question_partageable(message: str, image=None, audio=None) -> bool:
+    if image or audio:
+        return False
+    texte = normaliser_question(message)
+    return len(texte) >= QUESTION_PARTAGEABLE_MIN_CARACTERES and len(texte.split()) >= QUESTION_PARTAGEABLE_MIN_MOTS
+
+
+def empreinte_documents(cours) -> str:
+    """Fichiers des leçons du cours : un PDF ou une vidéo remplacé, même sous
+    le même titre, change l'empreinte (le prompt ne contient que les titres)."""
+    from apps.formation.models import Lecon
+
+    fichiers = Lecon.objects.filter(cours=cours).order_by("id").values_list("id", "fichier_pdf", "video")
+    return ";".join(f"{i}:{pdf or ''}:{video or ''}" for i, pdf, video in fichiers)
+
+
+def cle_reponse_partagee(system_prompt: str, message: str, cours=None) -> str:
+    import hashlib
+
+    documents = empreinte_documents(cours) if cours is not None else ""
+    texte = f"{system_prompt}\n\u241e\n{documents}\n\u241e\n{normaliser_question(message)}"
+    return hashlib.sha256(texte.encode("utf-8")).hexdigest()
+
+
+def debiter_cout_reel(user, cout_reel: int, description: str = "", commission: int | None = None) -> tuple:
     """
     Débite le coût RÉEL (calculé après l'appel Claude à partir des tokens
     effectivement consommés, jamais avant) et crédite la commission Yéki
@@ -197,7 +236,8 @@ def debiter_cout_reel(user, cout_reel: int, description: str = "") -> tuple:
     succes = wallet.debiter(cout_reel, description, autoriser_dette=True)
     if succes:
         try:
-            YekiCompteIA.crediter_commission(commission_yeki_sur_cout(cout_reel))
+            # Réponse partagée : aucun coût Anthropic, tout revient à Yéki.
+            YekiCompteIA.crediter_commission(commission_yeki_sur_cout(cout_reel) if commission is None else commission)
         except Exception:
             # Volontairement large : la comptabilisation interne de la
             # commission Yéki ne doit jamais faire échouer le débit déjà

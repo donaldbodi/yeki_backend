@@ -126,7 +126,7 @@ DOCUMENTS_LEGAUX = {
         "Règles d'utilisation de Yéki : compte, mode gratuit, abonnements, paiements, Yéki IA, forum et épreuves.",
     ),
 }
-DATE_DOCUMENTS_LEGAUX = "22 décembre 2026"
+DATE_DOCUMENTS_LEGAUX = "23 décembre 2026"
 
 
 def document_legal(request, page):

@@ -142,3 +142,37 @@ class YekiIAChatHistorique(models.Model):
 
     def __str__(self):
         return f"[{self.role}] {self.apprenant.username} — {self.cours.titre} — {self.cree_le:%d/%m %H:%M}"
+
+
+class ReponseIAPartagee(models.Model):
+    """
+    Réponse de Claude réutilisable par les autres apprenants.
+
+    Quand un apprenant pose une question que personne n'a encore posée dans
+    les mêmes conditions, la réponse de Claude est gardée ici. Un autre
+    apprenant qui pose la même question dans les mêmes conditions (même
+    cours et même source, même niveau, même type de département, documents
+    du cours inchangés) reçoit cette réponse sans nouvel appel à Claude, au
+    prix plancher de Yéki IA.
+
+    `cle` : empreinte du prompt système complet (il contient le contexte du
+    cours, ses documents, le niveau et la source : toute modification de
+    l'un d'eux donne une autre empreinte) et de la question normalisée.
+    """
+
+    cle = models.CharField(max_length=64, unique=True)
+    cours = models.ForeignKey(Cours, on_delete=models.CASCADE, related_name="ia_reponses_partagees")
+    question = models.TextField()
+    reponse = models.TextField()
+    modele = models.CharField(max_length=60, blank=True)
+    nb_reutilisations = models.PositiveIntegerField(default=0)
+    cree_le = models.DateTimeField(auto_now_add=True)
+    reutilisee_le = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "yeki_ia_reponse_partagee"
+        verbose_name = "Réponse Yéki IA partagée"
+        verbose_name_plural = "Réponses Yéki IA partagées"
+
+    def __str__(self):
+        return f"{self.cours} — {self.question[:60]}"

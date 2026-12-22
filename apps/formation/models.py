@@ -510,7 +510,7 @@ class DemandeAccesFormation(models.Model):
 # absent), sans que ce backend n'ait jamais été synchronisé en retour.
 # Conséquence : `color_code` échouait TOUJOURS la validation `choices=`,
 # quelle que soit la couleur choisie — la liste ci-dessous reprend
-# maintenant exactement les 12 couleurs de `YkCourseColors.palette`
+# maintenant exactement les 20 couleurs de `YkCourseColors.palette`
 # (même ordre, mêmes codes hex).
 COURSE_COLOR_PALETTE = [
     {"code": "#2E7CAD", "nom": "Azur"},
@@ -525,6 +525,14 @@ COURSE_COLOR_PALETTE = [
     {"code": "#2E8624", "nom": "Vert"},
     {"code": "#23854A", "nom": "Émeraude"},
     {"code": "#238278", "nom": "Turquoise"},
+    {"code": "#1A5276", "nom": "Yéki"},
+    {"code": "#237F96", "nom": "Pétrole"},
+    {"code": "#4772CA", "nom": "Marine"},
+    {"code": "#5C7890", "nom": "Ardoise"},
+    {"code": "#4E7F68", "nom": "Sauge"},
+    {"code": "#9D6A1E", "nom": "Ocre"},
+    {"code": "#BD563C", "nom": "Brique"},
+    {"code": "#A75C8C", "nom": "Prune"},
 ]
 COURSE_COLOR_CHOICES = [(c["code"], c["nom"]) for c in COURSE_COLOR_PALETTE]
 
