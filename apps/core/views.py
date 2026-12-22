@@ -115,13 +115,51 @@ def robots_txt(request):
     return HttpResponse("\n".join(lignes) + "\n", content_type="text/plain; charset=utf-8")
 
 
+# ── Documents légaux (site et liens depuis l'application) ─────────────
+DOCUMENTS_LEGAUX = {
+    "confidentialite": (
+        "Politique de confidentialité",
+        "Quelles données Yéki collecte, pourquoi, avec qui elles sont partagées et comment exercer vos droits.",
+    ),
+    "conditions": (
+        "Conditions générales d'utilisation",
+        "Règles d'utilisation de Yéki : compte, mode gratuit, abonnements, paiements, Yéki IA, forum et épreuves.",
+    ),
+}
+DATE_DOCUMENTS_LEGAUX = "22 décembre 2026"
+
+
+def document_legal(request, page):
+    titre, description = DOCUMENTS_LEGAUX[page]
+    contexte = {
+        "page": page,
+        "titre": titre,
+        "description": description,
+        "date_vigueur": DATE_DOCUMENTS_LEGAUX,
+        "url_site": URL_SITE,
+    }
+    return render(request, f"legal/{page}.html", contexte)
+
+
+def confidentialite(request):
+    return document_legal(request, "confidentialite")
+
+
+def conditions(request):
+    return document_legal(request, "conditions")
+
+
 def sitemap_xml(request):
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         f"  <url><loc>{URL_SITE}/</loc><lastmod>{date.today().isoformat()}</lastmod>"
         "<changefreq>weekly</changefreq><priority>1.0</priority></url>\n"
-        "</urlset>\n"
+        + "".join(
+            f"  <url><loc>{URL_SITE}/{page}/</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>\n"
+            for page in DOCUMENTS_LEGAUX
+        )
+        + "</urlset>\n"
     )
     return HttpResponse(xml, content_type="application/xml; charset=utf-8")
 
@@ -746,6 +784,109 @@ class AppVersionCheckView(APIView):
         return Response(data, status=status.HTTP_200_OK)
 
 
+# ── Paiement manuel : numéros du Service Client ────────────────────
+# L'administrateur général renseigne les numéros Orange Money et MTN MoMo
+# du Service Client et le nom affiché à l'opération. Les codes USSD en
+# découlent :
+# - Orange accepte un code complet, montant compris : l'app remplace
+#   `{montant}` par le montant saisi ;
+# - MTN n'accepte que `*126#`, l'app détaille ensuite les étapes.
+USSD_MTN_MOMO = "*126#"
+CLES_PAIEMENT_SERVICE_CLIENT = ("numero_depot_orange", "numero_depot_mtn", "nom_affiche_depot")
+
+
+def ussd_orange_money():
+    numero = ParametreSysteme.get("numero_depot_orange", default="")
+    if numero:
+        return f"#150*1*1*{numero}*{{montant}}*2*1#"
+    # Numéro pas encore renseigné : ancien modèle saisi dans l'admin Django.
+    return ParametreSysteme.get("ussd_orange_money", default="")
+
+
+def _numero_camerounais(valeur):
+    """9 chiffres commençant par 6 ; espaces, tirets et indicatif 237 tolérés."""
+    chiffres = "".join(c for c in str(valeur) if c.isdigit())
+    if len(chiffres) == 12 and chiffres.startswith("237"):
+        chiffres = chiffres[3:]
+    if len(chiffres) != 9 or not chiffres.startswith("6"):
+        return None
+    return chiffres
+
+
+@extend_schema_view(
+    get=extend_schema(
+        summary="Numéros de paiement du Service Client (lecture)",
+        description="Réservé à l'administrateur général.",
+        tags=["paiement"],
+        responses={200: OpenApiTypes.OBJECT},
+    ),
+    patch=extend_schema(
+        summary="Numéros de paiement du Service Client (modification)",
+        description=(
+            "Réservé à l'administrateur général. Champs facultatifs : "
+            "`numero_depot_orange`, `numero_depot_mtn` (9 chiffres commençant "
+            "par 6, indicatif 237 toléré) et `nom_affiche_depot`."
+        ),
+        tags=["paiement"],
+        request=OpenApiTypes.OBJECT,
+        responses={200: OpenApiTypes.OBJECT},
+    ),
+)
+class AdminParametresPaiementView(APIView):
+    """
+    GET/PATCH /api/admin-general/parametres-paiement/
+    Numéros Orange Money et MTN MoMo du Service Client et nom affiché lors
+    de l'opération, consommés par l'écran de paiement manuel.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    @staticmethod
+    def _refus(request):
+        profile = getattr(request.user, "profile", None)
+        if profile is None or profile.user_type != "admin":
+            return Response({"detail": "Accès réservé à l'administrateur général."}, status=403)
+        return None
+
+    @staticmethod
+    def _etat():
+        etat = {cle: ParametreSysteme.get(cle, default="") for cle in CLES_PAIEMENT_SERVICE_CLIENT}
+        etat["ussd_orange_money"] = ussd_orange_money()
+        etat["ussd_mtn_momo"] = USSD_MTN_MOMO
+        return etat
+
+    def get(self, request):
+        return self._refus(request) or Response(self._etat())
+
+    def patch(self, request):
+        refus = self._refus(request)
+        if refus:
+            return refus
+        valeurs, erreurs = {}, {}
+        for cle in ("numero_depot_orange", "numero_depot_mtn"):
+            if cle in request.data:
+                brut = str(request.data.get(cle) or "").strip()
+                numero = _numero_camerounais(brut) if brut else ""
+                if numero is None:
+                    erreurs[cle] = "Numéro invalide : 9 chiffres commençant par 6 (ex. 690000000)."
+                else:
+                    valeurs[cle] = numero
+        if "nom_affiche_depot" in request.data:
+            nom = " ".join(str(request.data.get("nom_affiche_depot") or "").split())
+            if len(nom) > 80:
+                erreurs["nom_affiche_depot"] = "80 caractères au plus."
+            else:
+                valeurs["nom_affiche_depot"] = nom
+        if erreurs:
+            return Response(erreurs, status=400)
+        for cle, valeur in valeurs.items():
+            # `save()` (et non `update()`) : le signal vide le cache de lecture.
+            parametre, _ = ParametreSysteme.objects.get_or_create(cle=cle, defaults={"type": "string"})
+            parametre.valeur = valeur
+            parametre.save()
+        return Response(self._etat())
+
+
 @extend_schema_view(
     get=extend_schema(
         summary="Paramètres publics de paiement manuel",
@@ -794,8 +935,8 @@ class ParametresPubliquesView(APIView):
     def get(self, request):
         return Response(
             {
-                "ussd_orange_money": ParametreSysteme.get("ussd_orange_money", default=""),
-                "ussd_mtn_momo": ParametreSysteme.get("ussd_mtn_momo", default=""),
+                "ussd_orange_money": ussd_orange_money(),
+                "ussd_mtn_momo": USSD_MTN_MOMO,
                 "numero_depot_orange": ParametreSysteme.get("numero_depot_orange", default=""),
                 "numero_depot_mtn": ParametreSysteme.get("numero_depot_mtn", default=""),
                 "nom_affiche_depot": ParametreSysteme.get("nom_affiche_depot", default=""),

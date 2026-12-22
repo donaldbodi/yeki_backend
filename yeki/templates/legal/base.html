@@ -1,0 +1,56 @@
+{% load static %}<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ titre }} – Yéki</title>
+  <meta name="description" content="{{ description }}">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="{{ url_site }}{{ request.path }}">
+  <meta name="theme-color" content="#EFF4F8">
+  <link rel="icon" type="image/png" href="{% static 'img/favicon.png' %}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'css/vitrine.css' %}">
+  <style>
+    .legal-tete { background: var(--creme); border-bottom: 1px solid var(--bord); }
+    .legal-tete .conteneur { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 0; }
+    .legal-tete nav { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+    .legal-tete nav a { font-weight: 700; color: var(--texte-doux); text-decoration: none; }
+    .legal-tete nav a[aria-current] { color: var(--bleu); }
+    .legal { padding: 44px 0 72px; }
+    .legal h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); }
+    .legal .maj { color: var(--texte-doux); margin: 10px 0 28px; }
+    .legal .resume { background: var(--creme); border-radius: 18px; padding: 20px 24px; margin-bottom: 32px; }
+    .legal .resume ul { margin: 8px 0 0; padding-left: 20px; }
+    .legal h2 { font-size: 1.3rem; margin: 38px 0 10px; scroll-margin-top: 20px; }
+    .legal h3 { font-size: 1.05rem; margin: 22px 0 6px; }
+    .legal p, .legal li { max-width: 72ch; }
+    .legal li { margin: 5px 0; }
+    .legal table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: .95rem; }
+    .legal th, .legal td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--bord); }
+    .legal th { color: var(--encre); background: var(--creme); }
+    .legal .tableau { overflow-x: auto; }
+    .legal .sommaire { columns: 2 260px; padding-left: 20px; margin: 0 0 8px; }
+    .legal a { color: var(--bleu); }
+  </style>
+</head>
+<body>
+<header class="legal-tete">
+  <div class="conteneur">
+    <a href="/" class="marque"><img src="{% static 'img/yeki_logo_couleur.png' %}" alt="" width="34" height="34"><span>Yéki</span></a>
+    <nav aria-label="Documents">
+      <a href="/conditions/"{% if page == 'conditions' %} aria-current="page"{% endif %}>Conditions d'utilisation</a>
+      <a href="/confidentialite/"{% if page == 'confidentialite' %} aria-current="page"{% endif %}>Confidentialité</a>
+    </nav>
+  </div>
+</header>
+<main class="legal"><div class="conteneur conteneur--etroit">
+{% block contenu %}{% endblock %}
+</div></main>
+<footer class="pied">
+  <div class="conteneur pied__bas">© 2026 Yéki Groupe · <a href="/conditions/">Conditions d'utilisation</a> · <a href="/confidentialite/">Confidentialité</a> · <a href="mailto:contact@yekigroupe.com">contact@yekigroupe.com</a></div>
+</footer>
+</body>
+</html>

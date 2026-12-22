@@ -10,11 +10,13 @@ from django.contrib import admin
 from django.urls import path, include, re_path
 from django.views.static import serve as serve_static
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
-from apps.core.views import landing, robots_txt, sitemap_xml
+from apps.core.views import conditions, confidentialite, landing, robots_txt, sitemap_xml
 
 urlpatterns = [
     path("", landing, name="landing"),
     path("robots.txt", robots_txt, name="robots-txt"),
+    path("confidentialite/", confidentialite, name="confidentialite"),
+    path("conditions/", conditions, name="conditions"),
     path("sitemap.xml", sitemap_xml, name="sitemap-xml"),
     path("admin/", admin.site.urls),
     # ── Documentation API (P1.6) ────────────────────────────────────────────

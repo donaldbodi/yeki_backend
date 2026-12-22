@@ -10,6 +10,7 @@ from apps.core.views import (
     AdminVersionCreateView,
     AdminVersionListView,
     ParametresPubliquesView,
+    AdminParametresPaiementView,
 )
 
 urlpatterns = [
@@ -22,4 +23,9 @@ urlpatterns = [
     path("admin/versions/", AdminVersionCreateView.as_view(), name="admin-version-create"),
     path("admin/versions/list/", AdminVersionListView.as_view(), name="admin-version-list"),
     path("parametres/publics/", ParametresPubliquesView.as_view(), name="parametres-publics"),
+    path(
+        "admin-general/parametres-paiement/",
+        AdminParametresPaiementView.as_view(),
+        name="admin-general-parametres-paiement",
+    ),
 ]
