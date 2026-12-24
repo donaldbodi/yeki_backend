@@ -28,6 +28,12 @@ from apps.core.schema_examples import (
     PARAMS_PAGINATION,
 )
 from apps.formation.cycles import lire_configuration_cycles
+from apps.formation.statistiques import (
+    apprenants_par_departement,
+    inscrits_par_departement,
+    stats_cours,
+    stats_departements,
+)
 from apps.formation.models import Parcours, Departement, Cours, DemandeAccesFormation
 from apps.formation.serializers import DepartementSerializer, DepartementUpdateSerializer
 from apps.formation.services import _progression_cours, _serialise_departement_detail, cours_pour_apprenant
@@ -607,8 +613,11 @@ class EnseignantCadreDepartementDetailView(APIView):
             "enseignant_principal__user"
         )
 
+        stats_c = stats_cours(cours_qs)
+        stats_d = stats_departements([departement.pk])[departement.pk]
         cours_data = []
         for c in cours_qs:
+            s = stats_c[c.id]
             ep_data = None
             if c.enseignant_principal:
                 ep = c.enseignant_principal
@@ -624,9 +633,12 @@ class EnseignantCadreDepartementDetailView(APIView):
                     "description_brief": c.description_brief,
                     "color_code": c.color_code,
                     "icon_name": c.icon_name,
-                    "nb_lecons": c.nb_lecons,
-                    "nb_devoirs": c.nb_devoirs,
-                    "nb_apprenants": c.nb_apprenants,
+                    "nb_lecons": s["nb_lecons"],
+                    "nb_devoirs": s["nb_devoirs"],
+                    "nb_exercices": s["nb_exercices"],
+                    "nb_apprenants": s["nb_apprenants"],
+                    "nb_inscrits": s["nb_inscrits"],
+                    "taux_completion": s["taux_moyen"],
                     "enseignant_principal": ep_data,
                 }
             )
@@ -643,7 +655,10 @@ class EnseignantCadreDepartementDetailView(APIView):
                 "prix_annuel": departement.prix_annuel,
                 "type_departement": departement.type_departement,
                 "cours": cours_data,
-                "nb_cours": cours_qs.count(),
+                "nb_cours": stats_d["nb_cours"],
+                "nb_apprenants": stats_d["nb_apprenants"],
+                "nb_inscrits": stats_d["nb_inscrits"],
+                "taux_moyen": stats_d["taux_moyen"],
             },
             status=status.HTTP_200_OK,
         )
@@ -997,10 +1012,13 @@ class ApprenantsParDepartementView(PaginatedListMixin, APIView):
         if departement.cadre != profile:
             return Response({"detail": "Vous n'êtes pas le cadre de ce département."}, status=403)
 
-        # Récupérer les apprenants du parcours
-        apprenants = Profile.objects.filter(
-            user_type="apprenant", cursus=departement.parcours.nom, is_active=True
-        ).select_related("user")
+        # Élèves rattachés au département, les abonnés (inscrits) en premier.
+        ids_apprenants = apprenants_par_departement([departement.pk])[departement.pk]
+        ids_inscrits = inscrits_par_departement([departement.pk])[departement.pk]
+        apprenants = sorted(
+            Profile.objects.filter(user_id__in=ids_apprenants).select_related("user"),
+            key=lambda a: (a.user_id not in ids_inscrits, _nom_profil(a).lower()),
+        )
 
         page = self.paginate_queryset(apprenants)
         data = [
@@ -1009,6 +1027,7 @@ class ApprenantsParDepartementView(PaginatedListMixin, APIView):
                 "nom": _nom_profil(a),
                 "username": a.user.username,
                 "email": a.user.email,
+                "inscrit": a.user_id in ids_inscrits,
             }
             for a in page
         ]

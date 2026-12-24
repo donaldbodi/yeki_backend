@@ -8,6 +8,8 @@ from apps.accounts.comptes_lies import email_pris, propager_informations, teleph
 from apps.accounts.models import Profile
 
 from apps.accounts.serializers import ProfilDetailSerializer, normaliser_telephone
+from apps.evaluation.models import Devoir
+from apps.formation.statistiques import apprenants_et_inscrits
 from apps.formation.models import Cours, Lecon, Departement
 from apps.evaluation.models import SoumissionDevoir, EvaluationExercice
 
@@ -194,23 +196,29 @@ class ProfilStatsView(APIView):
 
         elif role in ["enseignant_principal", "enseignant"]:
             if role == "enseignant_principal":
-                nb_cours = Cours.objects.filter(enseignant_principal=profile).count()
+                cours_qs = Cours.objects.filter(enseignant_principal=profile)
             else:
-                nb_cours = profile.cours_secondaires.count()
+                cours_qs = profile.cours_secondaires.all()
             nb_lecons = Lecon.objects.filter(created_by=profile).count()
+            depts = set(cours_qs.values_list("departement_id", flat=True))
+            nb_apprenants, nb_inscrits = apprenants_et_inscrits(depts)
             stats = {
-                "nb_cours": nb_cours,
+                "nb_cours": cours_qs.count(),
                 "nb_lecons": nb_lecons,
-                "nb_devoirs": 0,
+                "nb_devoirs": Devoir.objects.filter(cours_lie__in=cours_qs).count(),
+                "nb_apprenants": nb_apprenants,
+                "nb_inscrits": nb_inscrits,
             }
 
         elif role == "enseignant_cadre":
-            nb_departements = Departement.objects.filter(cadre=profile).count()
-            nb_cours = Cours.objects.filter(departement__cadre=profile).count()
+            depts = list(Departement.objects.filter(cadre=profile).values_list("pk", flat=True))
+            nb_apprenants, nb_inscrits = apprenants_et_inscrits(depts)
             stats = {
-                "nb_departements": nb_departements,
-                "nb_cours": nb_cours,
-                "nb_devoirs": 0,
+                "nb_departements": len(depts),
+                "nb_cours": Cours.objects.filter(departement__cadre=profile).count(),
+                "nb_devoirs": Devoir.objects.filter(cours_lie__departement__cadre=profile).count(),
+                "nb_apprenants": nb_apprenants,
+                "nb_inscrits": nb_inscrits,
             }
 
         else:

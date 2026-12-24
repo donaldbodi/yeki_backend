@@ -44,15 +44,16 @@ def test_dashboard_sans_cours_renvoie_des_donnees_vides(client_enseignant_princi
 
 @pytest.mark.django_db
 def test_dashboard_avec_apprenant_reel_ne_plante_plus(
-    client_enseignant_principal, cours_du_principal, parcours, user_apprenant
+    client_enseignant_principal, cours_du_principal, parcours, user_apprenant_premium
 ):
     """
     Bug confirmé et corrigé : avant ce ticket, cette requête levait un
     `FieldError` (500) dès qu'un apprenant réel matchait le parcours du
     cours — jamais couvert par un test, donc jamais détecté.
     """
-    user_apprenant.profile.cursus = parcours.nom
-    user_apprenant.profile.save(update_fields=["cursus"])
+    # Devoirs réservés aux abonnés : les rendus attendus se comptent sur
+    # les élèves inscrits (abonnement en cours) au département du cours.
+    user_apprenant = user_apprenant_premium
     devoir = Devoir.objects.create(
         titre="Devoir 1",
         enonce="Énoncé.",
@@ -67,6 +68,7 @@ def test_dashboard_avec_apprenant_reel_ne_plante_plus(
     assert data["stats"]["nb_cours"] == 1
     assert data["stats"]["nb_devoirs"] == 1
     assert data["stats"]["nb_apprenants"] == 1
+    assert data["stats"]["nb_inscrits"] == 1
     # L'apprenant n'a encore rien rendu — 0% de rendu, apparaît en risque.
     assert len(data["apprenants_risque"]) == 1
     assert data["apprenants_risque"][0]["email"] == user_apprenant.email
@@ -78,10 +80,11 @@ def test_dashboard_avec_apprenant_reel_ne_plante_plus(
 
 @pytest.mark.django_db
 def test_dashboard_agregats_corrects_apres_soumission(
-    client_enseignant_principal, cours_du_principal, parcours, user_apprenant
+    client_enseignant_principal, cours_du_principal, parcours, user_apprenant_premium
 ):
-    user_apprenant.profile.cursus = parcours.nom
-    user_apprenant.profile.save(update_fields=["cursus"])
+    # Devoirs réservés aux abonnés : les rendus attendus se comptent sur
+    # les élèves inscrits (abonnement en cours) au département du cours.
+    user_apprenant = user_apprenant_premium
     devoir = Devoir.objects.create(
         titre="Devoir 1",
         enonce="Énoncé.",
@@ -112,10 +115,11 @@ def test_dashboard_agregats_corrects_apres_soumission(
 
 @pytest.mark.django_db
 def test_apprenants_cours_avec_apprenant_reel(
-    client_enseignant_principal, cours_du_principal, parcours, user_apprenant
+    client_enseignant_principal, cours_du_principal, parcours, user_apprenant_premium
 ):
-    user_apprenant.profile.cursus = parcours.nom
-    user_apprenant.profile.save(update_fields=["cursus"])
+    # Devoirs réservés aux abonnés : les rendus attendus se comptent sur
+    # les élèves inscrits (abonnement en cours) au département du cours.
+    user_apprenant = user_apprenant_premium
     devoir = Devoir.objects.create(
         titre="Devoir 1",
         enonce="Énoncé.",

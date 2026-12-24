@@ -20,6 +20,48 @@ from apps.formation.cycles import (
     erreurs_configuration,
 )
 from apps.formation.services import codes_niveaux_formation_disponibles
+from apps.formation.statistiques import stats_cours, stats_departements
+
+
+class _ListeAvecStats(serializers.ListSerializer):
+    """Calcule les statistiques de tous les éléments de la liste en une fois,
+    y compris quand la liste est imbriquée (départements d'un parcours, cours
+    d'un département), au lieu d'une série de requêtes par élément."""
+
+    def to_representation(self, data):
+        elements = list(data.all() if hasattr(data, "all") else data)
+        contexte = self.context if isinstance(self.context, dict) else {}
+        self.child._precalculer(contexte, [o.pk for o in elements])
+        return [self.child.to_representation(o) for o in elements]
+
+
+def _precalculer_departements(contexte, ids):
+    cache = contexte.setdefault("_stats_departements", {})
+    manquants = [i for i in ids if i not in cache]
+    if manquants:
+        cache.update(stats_departements(manquants, stats_cours_sortie=contexte.setdefault("_stats_cours", {})))
+
+
+def _precalculer_cours(contexte, ids):
+    cache = contexte.setdefault("_stats_cours", {})
+    manquants = [i for i in ids if i not in cache]
+    if manquants:
+        cache.update(stats_cours(manquants))
+
+
+def _stats_en_lot(serializer, obj, cle, calcul):
+    """Statistiques réelles de [obj], calculées une seule fois pour toute la
+    liste sérialisée (et non une série de requêtes par élément)."""
+    contexte = serializer.context if isinstance(serializer.context, dict) else {}
+    cache = contexte.setdefault(cle, {})
+    if obj.pk not in cache:
+        parent = getattr(serializer, "parent", None)
+        lot = getattr(parent, "instance", None) if parent is not None else None
+        ids = [o.pk for o in lot] if lot is not None and hasattr(lot, "__iter__") else []
+        if obj.pk not in ids:
+            ids = [obj.pk]
+        cache.update(calcul(ids))
+    return cache[obj.pk]
 
 CHAMPS_CYCLES = ["cycle_date_debut", "cycle_duree_mois", "cycle_nombre", "cycle_placement"]
 
@@ -112,9 +154,39 @@ class CoursSerializer(serializers.ModelSerializer):
     enseignant_principal = EnseignantSerializer(read_only=True)
     enseignants = EnseignantSerializer(many=True, read_only=True)
     lecons = LeconSerializer(many=True, read_only=True)
+    # Statistiques réelles (apps/formation/statistiques.py), plus les
+    # compteurs stockés sur le cours, qui n'étaient pas tenus à jour.
+    nb_lecons = serializers.SerializerMethodField()
+    nb_devoirs = serializers.SerializerMethodField()
+    nb_exercices = serializers.SerializerMethodField()
+    nb_apprenants = serializers.SerializerMethodField()
+    nb_inscrits = serializers.SerializerMethodField()
+
+    @staticmethod
+    def _precalculer(contexte, ids):
+        _precalculer_cours(contexte, ids)
+
+    def _stats(self, obj):
+        return _stats_en_lot(self, obj, "_stats_cours", stats_cours)
+
+    def get_nb_lecons(self, obj):
+        return self._stats(obj)["nb_lecons"]
+
+    def get_nb_devoirs(self, obj):
+        return self._stats(obj)["nb_devoirs"]
+
+    def get_nb_exercices(self, obj):
+        return self._stats(obj)["nb_exercices"]
+
+    def get_nb_apprenants(self, obj):
+        return self._stats(obj)["nb_apprenants"]
+
+    def get_nb_inscrits(self, obj):
+        return self._stats(obj)["nb_inscrits"]
 
     class Meta:
         model = Cours
+        list_serializer_class = _ListeAvecStats
         fields = [
             "id",
             "titre",
@@ -127,7 +199,9 @@ class CoursSerializer(serializers.ModelSerializer):
             # Stats
             "nb_lecons",
             "nb_devoirs",
+            "nb_exercices",
             "nb_apprenants",
+            "nb_inscrits",
             # Relations
             "departement",
             "enseignant_principal",
@@ -266,11 +340,13 @@ class DepartementSerializer(CyclesDepartementMixin, serializers.ModelSerializer)
     # frontend.
     nb_cours = serializers.SerializerMethodField()
     nb_apprenants = serializers.SerializerMethodField()
+    nb_inscrits = serializers.SerializerMethodField()
     taux_moyen = serializers.SerializerMethodField()
     type_departement = serializers.CharField(read_only=True)
 
     class Meta:
         model = Departement
+        list_serializer_class = _ListeAvecStats
         fields = [
             "id",
             "nom",
@@ -322,6 +398,7 @@ class DepartementSerializer(CyclesDepartementMixin, serializers.ModelSerializer)
             "niveau_formation",
             "nb_cours",
             "nb_apprenants",
+            "nb_inscrits",
             "taux_moyen",
             "type_departement",
         ]
@@ -329,27 +406,24 @@ class DepartementSerializer(CyclesDepartementMixin, serializers.ModelSerializer)
     def get_niveaux_accessibles(self, obj):
         return obj.get_niveaux_accessibles_list()
 
+    @staticmethod
+    def _precalculer(contexte, ids):
+        _precalculer_departements(contexte, ids)
+
+    def _stats(self, obj):
+        return _stats_en_lot(self, obj, "_stats_departements", stats_departements)
+
     def get_nb_cours(self, obj):
-        return obj.cours.count()
+        return self._stats(obj)["nb_cours"]
 
     def get_nb_apprenants(self, obj):
-        # Somme du compteur déjà maintenu par cours (`Cours.nb_apprenants`)
-        # — même source que `EnseignantCadreDashboardView`/le détail cours.
-        return sum(c.nb_apprenants for c in obj.cours.all())
+        return self._stats(obj)["nb_apprenants"]
+
+    def get_nb_inscrits(self, obj):
+        return self._stats(obj)["nb_inscrits"]
 
     def get_taux_moyen(self, obj):
-        # Taux de complétion moyen RÉEL (tous apprenants confondus), pas
-        # scopé à un utilisateur particulier — contrairement à
-        # `EnseignantCadreDashboardView._calculer_taux_moyen_departement`
-        # (calcule la progression du SEUL utilisateur courant, adapté à son
-        # propre usage mais pas réutilisable ici pour un admin/coordonnateur
-        # qui consulte le département de quelqu'un d'autre).
-        cours_qs = obj.cours.all()
-        total_possible = sum(c.nb_lecons * c.nb_apprenants for c in cours_qs)
-        if total_possible == 0:
-            return 0.0
-        total_realise = ProgressionLecon.objects.filter(cours__departement=obj, terminee=True).count()
-        return round((total_realise / total_possible) * 100, 1)
+        return self._stats(obj)["taux_moyen"]
 
     def get_label_catalogue(self, obj):
         return obj.label_catalogue()

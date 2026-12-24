@@ -9,6 +9,12 @@ from apps.accounts.services import _nom_profil
 from apps.evaluation.services import ClassementService
 from apps.formation.models import Parcours, Departement, Cours, Lecon
 from apps.formation.serializers import ParcoursSerializer, DepartementSerializer, CoursSerializer
+from apps.formation.statistiques import (
+    apprenants_et_inscrits,
+    apprenants_et_inscrits_plateforme,
+    stats_cours,
+    stats_departements,
+)
 
 from drf_spectacular.utils import extend_schema, extend_schema_view
 from drf_spectacular.types import OpenApiTypes
@@ -52,20 +58,21 @@ class AdminGeneralDashboardView(APIView):
         if profile.user_type != "admin":
             return Response({"detail": "Accès réservé à l'administrateur général."}, status=403)
 
+        # Statistiques réelles, calculées une fois pour tous les départements
+        # (voir apps/formation/statistiques.py).
+        stats_dept = stats_departements(Departement.objects.values_list("pk", flat=True))
+
         # Parcours
         parcours_qs = Parcours.objects.prefetch_related("departements__cours", "admin__user").all()
 
         parcours_data = []
         for p in parcours_qs:
             depts = p.departements.all()
-            nb_depts = depts.count()
-            nb_app = 0
-            nb_cours = 0
-
-            for d in depts:
-                for c in d.cours.all():
-                    nb_app += c.nb_apprenants
-                    nb_cours += 1
+            nb_depts = len(depts)
+            ids_depts = [d.pk for d in depts]
+            nb_app, nb_inscrits = apprenants_et_inscrits(ids_depts)
+            nb_cours = sum(stats_dept[d]["nb_cours"] for d in ids_depts)
+            taux = [stats_dept[d]["taux_moyen"] for d in ids_depts if stats_dept[d]["nb_apprenants"]]
 
             admin_data = None
             if p.admin:
@@ -84,8 +91,9 @@ class AdminGeneralDashboardView(APIView):
                     "type_parcours": p.type_parcours,
                     "nb_departements": nb_depts,
                     "nb_apprenants": nb_app,
+                    "nb_inscrits": nb_inscrits,
                     "nb_cours": nb_cours,
-                    "taux_moyen": 0,
+                    "taux_moyen": round(sum(taux) / len(taux), 1) if taux else 0.0,
                     "enseignant_admin": admin_data,
                 }
             )
@@ -99,10 +107,9 @@ class AdminGeneralDashboardView(APIView):
 
         depts_data = []
         for d in departements_qs:
-            nb_cours = d.cours.count()
-            nb_app = 0
-            for c in d.cours.all():
-                nb_app += c.nb_apprenants
+            s = stats_dept[d.pk]
+            nb_cours = s["nb_cours"]
+            nb_app = s["nb_apprenants"]
 
             depts_data.append(
                 {
@@ -112,7 +119,8 @@ class AdminGeneralDashboardView(APIView):
                     "parcours_id": d.parcours.id if d.parcours else None,
                     "nb_cours": nb_cours,
                     "nb_apprenants": nb_app,
-                    "taux_moyen": 0,
+                    "nb_inscrits": s["nb_inscrits"],
+                    "taux_moyen": s["taux_moyen"],
                     "cadre": (
                         {
                             "id": d.cadre.id,
@@ -125,11 +133,13 @@ class AdminGeneralDashboardView(APIView):
             )
 
         # Statistiques globales
+        nb_apprenants_plateforme, nb_inscrits_plateforme = apprenants_et_inscrits_plateforme()
         stats = {
             "nb_parcours": Parcours.objects.count(),
             "nb_departements": Departement.objects.count(),
             "nb_cours": Cours.objects.count(),
-            "nb_apprenants": Profile.objects.filter(user_type="apprenant").count(),
+            "nb_apprenants": nb_apprenants_plateforme,
+            "nb_inscrits": nb_inscrits_plateforme,
             "nb_enseignants": Profile.objects.filter(
                 user_type__in=[
                     "enseignant_admin",
@@ -286,9 +296,13 @@ class EnseignantAdminDashboardView(APIView):
         departements_data = []
         cadres_dict = {}
 
-        for dept in parcours_qs.departements.all():
-            nb_cours = dept.cours.count()
-            nb_app = sum(c.nb_apprenants for c in dept.cours.all())
+        depts_parcours = list(parcours_qs.departements.all())
+        stats_dept = stats_departements([d.pk for d in depts_parcours])
+        apprenants_cadre = {}
+        for dept in depts_parcours:
+            s = stats_dept[dept.pk]
+            nb_cours = s["nb_cours"]
+            nb_app = s["nb_apprenants"]
 
             cadre_data = None
             if dept.cadre:
@@ -303,9 +317,12 @@ class EnseignantAdminDashboardView(APIView):
                         "nom": cadre_data["nom"],
                         "username": dept.cadre.user.username,
                         "email": dept.cadre.user.email,
-                        "nb_cours": nb_cours,
-                        "nb_apprenants": nb_app,
+                        "nb_cours": 0,
+                        "nb_apprenants": 0,
                     }
+                # Un cadre peut tenir plusieurs départements : totaux cumulés.
+                cadres_dict[dept.cadre.id]["nb_cours"] += nb_cours
+                apprenants_cadre.setdefault(dept.cadre.id, []).append(dept.pk)
 
             dept_info = {
                 "id": dept.id,
@@ -316,11 +333,14 @@ class EnseignantAdminDashboardView(APIView):
                 "description": dept.description,
                 "nb_cours": nb_cours,
                 "nb_apprenants": nb_app,
-                "nb_inscrits": nb_app,  # Alias pour le frontend
+                "nb_inscrits": s["nb_inscrits"],
+                "nb_lecons": s["nb_lecons"],
+                "nb_exercices": s["nb_exercices"],
+                "nb_devoirs": s["nb_devoirs"],
                 "prix": dept.prix,
                 "prix_presentiel": dept.prix_presentiel,
                 "couleur": dept.couleur,
-                "taux_moyen": 0,
+                "taux_moyen": s["taux_moyen"],
                 "cadre": cadre_data,
                 "est_actif": dept.est_actif,
                 "acces_restreint": dept.acces_restreint,
@@ -368,12 +388,24 @@ class EnseignantAdminDashboardView(APIView):
             }
             departements_data.append(dept_info)
 
+        for cadre_id, ids in apprenants_cadre.items():
+            cadres_dict[cadre_id]["nb_apprenants"] = apprenants_et_inscrits(ids)[0]
+
         # ── Stats globales ───────────────────────────────────────
+        # Un élève rattaché à deux départements du parcours compte une fois.
+        ids_parcours = [d.pk for d in depts_parcours]
+        nb_app_parcours, nb_inscrits_parcours = apprenants_et_inscrits(ids_parcours)
+        enseignants = set(cadres_dict)
+        for c in Cours.objects.filter(departement_id__in=ids_parcours).prefetch_related("enseignants"):
+            if c.enseignant_principal_id:
+                enseignants.add(c.enseignant_principal_id)
+            enseignants.update(e.pk for e in c.enseignants.all())
         stats = {
             "nb_departements": len(departements_data),
             "nb_cours": sum(d["nb_cours"] for d in departements_data),
-            "nb_apprenants": sum(d["nb_apprenants"] for d in departements_data),
-            "nb_enseignants": len(cadres_dict),
+            "nb_apprenants": nb_app_parcours,
+            "nb_inscrits": nb_inscrits_parcours,
+            "nb_enseignants": len(enseignants),
         }
 
         return Response(
@@ -443,6 +475,18 @@ def get_dashboard_data(request):
     elif role == "enseignant":
         cours = profile.cours_secondaires.all()
         data["cours"] = CoursSerializer(cours, many=True).data
+        # L'écran de l'enseignant lit ce bloc ; il n'était jamais renvoyé
+        # (tous ses chiffres restaient à 0).
+        stats_c = stats_cours(cours)
+        nb_apprenants, nb_inscrits = apprenants_et_inscrits({s["departement_id"] for s in stats_c.values()})
+        data["stats"] = {
+            "nb_cours": len(stats_c),
+            "nb_apprenants": nb_apprenants,
+            "nb_inscrits": nb_inscrits,
+            "nb_lecons": sum(s["nb_lecons"] for s in stats_c.values()),
+            "nb_exercices": sum(s["nb_exercices"] for s in stats_c.values()),
+            "nb_devoirs": sum(s["nb_devoirs"] for s in stats_c.values()),
+        }
 
     else:
         return Response({"error": "Rôle non géré ici."}, status=status.HTTP_403_FORBIDDEN)

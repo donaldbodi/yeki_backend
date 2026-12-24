@@ -23,6 +23,7 @@ from apps.core.schema_examples import (
     EXEMPLE_PAGINATION,
     PARAMS_PAGINATION,
 )
+from apps.formation.statistiques import stats_cours
 from apps.formation.models import (
     Parcours,
     Departement,
@@ -626,8 +627,6 @@ class AjouterLeconView(APIView):
             objet_type="Lecon",
         )
 
-        cours.nb_lecons += 1
-        cours.save(update_fields=["nb_lecons"])
 
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
@@ -896,7 +895,6 @@ class ModuleDeleteView(APIView):
             )
 
         # Décrémenter nb_lecons du cours
-        nb_lecons_module = module.lecons.count()
         enregistrer_activite(
             user=request.user,
             action="module_deleted",
@@ -906,9 +904,6 @@ class ModuleDeleteView(APIView):
         )
         module.delete()
 
-        if nb_lecons_module > 0:
-            cours.nb_lecons = max(0, cours.nb_lecons - nb_lecons_module)
-            cours.save(update_fields=["nb_lecons"])
 
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -1009,8 +1004,6 @@ class LeconDeleteView(APIView):
         )
         lecon.delete()
 
-        cours.nb_lecons = max(0, cours.nb_lecons - 1)
-        cours.save(update_fields=["nb_lecons"])
 
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -1273,6 +1266,7 @@ class ModifierCoursParCadreView(APIView):
                 "username": ep.user.username,
             }
 
+        stats_modifie = stats_cours([cours])[cours.pk]
         return Response(
             {
                 "id": cours.id,
@@ -1281,7 +1275,8 @@ class ModifierCoursParCadreView(APIView):
                 "description_brief": cours.description_brief,
                 "color_code": cours.color_code,
                 "icon_name": cours.icon_name,
-                "nb_apprenants": cours.nb_apprenants,
+                "nb_apprenants": stats_modifie["nb_apprenants"],
+                "nb_inscrits": stats_modifie["nb_inscrits"],
                 "nb_lecons": cours.nb_lecons,
                 "nb_devoirs": cours.nb_devoirs,
                 "enseignant_principal": ep_data,
@@ -1314,13 +1309,15 @@ class CoursParDepartementView(PaginatedListMixin, APIView):
             "enseignant_principal__user"
         )
         page = self.paginate_queryset(cours_qs)
+        stats = stats_cours([c.pk for c in page])
         data = [
             {
                 "id": c.id,
                 "titre": c.titre,
                 "niveau": c.niveau,
-                "nb_apprenants": c.nb_apprenants,
-                "taux_completion": 0,
+                "nb_apprenants": stats[c.pk]["nb_apprenants"],
+                "nb_inscrits": stats[c.pk]["nb_inscrits"],
+                "taux_completion": stats[c.pk]["taux_moyen"],
                 "color_code": c.color_code,
                 "icon_name": c.icon_name,
             }

@@ -18,6 +18,13 @@ from apps.accounts.models import Profile
 from apps.core.schema_examples import ERREURS_COURANTES
 from apps.evaluation.models import Devoir, SoumissionDevoir
 from apps.evaluation.services import ClassementService
+from apps.formation.statistiques import (
+    apprenants_et_inscrits,
+    apprenants_par_departement,
+    inscrits_par_departement,
+    stats_cours,
+    stats_departements,
+)
 from apps.formation.models import Departement, Cours, Lecon, ProgressionLecon, DemandeAccesFormation
 
 logger = logging.getLogger(__name__)
@@ -82,6 +89,7 @@ class EnseignantCadreDashboardView(APIView):
                         "nb_departements": 0,
                         "nb_cours": 0,
                         "nb_apprenants": 0,
+                        "nb_inscrits": 0,
                         "nb_enseignants": 0,
                         "taux_moyen": 0,
                     },
@@ -103,6 +111,13 @@ class EnseignantCadreDashboardView(APIView):
         enseignants_ids = set()
         total_taux = 0
 
+        # Statistiques réelles (apps/formation/statistiques.py) : élèves
+        # rattachés et abonnés, leçons, devoirs, complétion moyenne de TOUS
+        # les élèves (et non celle du cadre connecté).
+        ids_depts = [d.pk for d in departements]
+        stats_dept = stats_departements(ids_depts)
+        stats_c = stats_cours(Cours.objects.filter(departement_id__in=ids_depts))
+
         for dept in departements:
             # Récupérer les cours du département
             cours_qs = Cours.objects.filter(departement=dept).select_related(
@@ -123,33 +138,30 @@ class EnseignantCadreDashboardView(APIView):
                     }
                     enseignants_ids.add(ep.id)
 
-                # Calcul du taux de complétion moyen du cours
-                taux_completion = self._calculer_taux_completion_cours(c, request.user)
+                s = stats_c[c.id]
+                taux_completion = s["taux_moyen"]
 
                 cours_data.append(
                     {
                         "id": c.id,
                         "titre": c.titre,
                         "niveau": c.niveau,
-                        "nb_apprenants": c.nb_apprenants,
+                        "nb_apprenants": s["nb_apprenants"],
+                        "nb_inscrits": s["nb_inscrits"],
                         "taux_completion": taux_completion,
                         "color_code": c.color_code,
                         "icon_name": c.icon_name,
                         "enseignant_principal": ep_data,
-                        "nb_lecons": c.nb_lecons,
-                        "nb_devoirs": c.nb_devoirs,
+                        "nb_lecons": s["nb_lecons"],
+                        "nb_exercices": s["nb_exercices"],
+                        "nb_devoirs": s["nb_devoirs"],
                     }
                 )
 
                 stats_globales["nb_cours"] += 1
                 total_taux += taux_completion
 
-            # Récupérer les apprenants du parcours (calcul dynamique)
-            parcours_nom = dept.parcours.nom if dept.parcours else ""
-            nb_apprenants = Profile.objects.filter(
-                user_type="apprenant", cursus=parcours_nom, is_active=True
-            ).count()
-            stats_globales["nb_apprenants"] += nb_apprenants
+            nb_apprenants = stats_dept[dept.pk]["nb_apprenants"]
 
             # Demandes d'accès en attente — même calcul que
             # `DepartementSerializer.get_demandes_acces`.
@@ -219,7 +231,11 @@ class EnseignantCadreDashboardView(APIView):
                 # Statistiques
                 "nb_cours": cours_qs.count(),
                 "nb_apprenants": nb_apprenants,
-                "taux_moyen": self._calculer_taux_moyen_departement(cours_qs, request.user),
+                "nb_inscrits": stats_dept[dept.pk]["nb_inscrits"],
+                "nb_lecons": stats_dept[dept.pk]["nb_lecons"],
+                "nb_exercices": stats_dept[dept.pk]["nb_exercices"],
+                "nb_devoirs": stats_dept[dept.pk]["nb_devoirs"],
+                "taux_moyen": stats_dept[dept.pk]["taux_moyen"],
                 "cours": cours_data,
             }
             departements_data.append(dept_data)
@@ -232,12 +248,14 @@ class EnseignantCadreDashboardView(APIView):
                 nb_cours_ep = Cours.objects.filter(
                     enseignant_principal=ep, departement__in=departements
                 ).count()
-                nb_app_ep = sum(
-                    c.nb_apprenants
-                    for c in Cours.objects.filter(
-                        enseignant_principal=ep, departement__in=departements
+                # Élèves distincts des départements où il enseigne.
+                nb_app_ep = apprenants_et_inscrits(
+                    set(
+                        Cours.objects.filter(
+                            enseignant_principal=ep, departement__in=departements
+                        ).values_list("departement_id", flat=True)
                     )
-                )
+                )[0]
 
                 # Somme brute des points d'exercices (pas de moyenne, P6.1).
                 # Clé JSON `score_moyen` conservée telle quelle (ticket
@@ -268,7 +286,9 @@ class EnseignantCadreDashboardView(APIView):
             except Profile.DoesNotExist:
                 pass
 
-        # Calcul des moyennes globales
+        # Calcul des moyennes globales — un élève rattaché à deux
+        # départements du cadre compte une fois.
+        stats_globales["nb_apprenants"], stats_globales["nb_inscrits"] = apprenants_et_inscrits(ids_depts)
         if stats_globales["nb_cours"] > 0:
             stats_globales["taux_moyen"] = round(total_taux / stats_globales["nb_cours"], 1)
         stats_globales["nb_enseignants"] = len(enseignants_data)
@@ -362,6 +382,7 @@ class PrincipalDashboardAPIView(APIView):
                         "nb_lecons": 0,
                         "nb_devoirs": 0,
                         "nb_apprenants": 0,
+                        "nb_inscrits": 0,
                         "taux_rendu_global": 0,
                         "moyenne_globale": 0,
                         "nb_retards": 0,
@@ -377,21 +398,17 @@ class PrincipalDashboardAPIView(APIView):
         nb_lecons = Lecon.objects.filter(cours_id__in=cours_ids).count()
         nb_devoirs = Devoir.objects.filter(cours_lie_id__in=cours_ids).count()
 
-        # Compter les apprenants
-        parcours_noms = list(
-            Departement.objects.filter(cours__in=cours_ids)
-            .values_list("parcours__nom", flat=True)
-            .distinct()
-        )
-
-        apprenants_list = list(
-            Profile.objects.filter(
-                user_type="apprenant", cursus__in=parcours_noms, is_active=True
-            )
-            .select_related("user")
-            .distinct()
-        )
-        apprenants = len(apprenants_list)
+        # Élèves des départements de ses cours (apps/formation/statistiques.py) :
+        # rattachés pour le nombre d'apprenants ; abonnés (inscrits) pour les
+        # devoirs, qui leur sont réservés.
+        dept_par_cours = dict(Cours.objects.filter(pk__in=cours_ids).values_list("pk", "departement_id"))
+        ids_depts = set(dept_par_cours.values())
+        apprenants_par_dept = apprenants_par_departement(ids_depts)
+        inscrits_par_dept = inscrits_par_departement(ids_depts)
+        apprenants = len(set().union(*apprenants_par_dept.values())) if ids_depts else 0
+        ids_inscrits = set().union(*inscrits_par_dept.values()) if ids_depts else set()
+        apprenants_list = list(Profile.objects.filter(user_id__in=ids_inscrits).select_related("user"))
+        nb_inscrits = len(apprenants_list)
 
         # Taux de rendu global / moyenne / retards — une seule requête
         # agrégée (3 `Count`/`Avg` conditionnels) au lieu de 3 requêtes
@@ -404,8 +421,8 @@ class PrincipalDashboardAPIView(APIView):
         total_rendus = agg["total_rendus"] or 0
         moyenne_globale = agg["moyenne_globale"] or 0
         retards = agg["retards"] or 0
-        total_attendu = nb_devoirs * apprenants if apprenants > 0 else 1
-        taux_rendu = (total_rendus / total_attendu * 100) if total_attendu > 0 else 0
+        total_attendu = nb_devoirs * nb_inscrits
+        taux_rendu = min(100.0, total_rendus / total_attendu * 100) if total_attendu > 0 else 0
 
         # ── Apprenants à risque ──────────────────────────────────────
         # Root cause du dashboard qui ne charge plus : `Devoir` n'a PAS de
@@ -472,14 +489,6 @@ class PrincipalDashboardAPIView(APIView):
         ).values("devoir_id", "statut", "soumis_le", "note"):
             soumissions_par_devoir_id.setdefault(s["devoir_id"], []).append(s)
 
-        apprenants_par_parcours: dict[str, int] = {
-            row["cursus"]: row["n"]
-            for row in Profile.objects.filter(
-                user_type="apprenant", cursus__in=parcours_noms, is_active=True
-            )
-            .values("cursus")
-            .annotate(n=Count("id"))
-        }
 
         devoirs_par_cours = []
         for c in cours_list:
@@ -487,10 +496,8 @@ class PrincipalDashboardAPIView(APIView):
                 devoirs = devoirs_par_cours_id.get(c.id, [])
                 nb_devoirs_cours = len(devoirs)
 
-                parcours_nom_cours = (
-                    c.departement.parcours.nom if c.departement and c.departement.parcours else ""
-                )
-                apprenants_cours = apprenants_par_parcours.get(parcours_nom_cours, 0)
+                # Rendus attendus : élèves abonnés au département du cours.
+                apprenants_cours = len(inscrits_par_dept.get(dept_par_cours.get(c.id), ()))
 
                 total_rendus_cours = 0
                 for d in devoirs:
@@ -499,11 +506,9 @@ class PrincipalDashboardAPIView(APIView):
                         for s in soumissions_par_devoir_id.get(d.id, [])
                         if s["statut"] in ("soumis", "corrige", "en_retard")
                     )
-                total_attendu_cours = (
-                    nb_devoirs_cours * apprenants_cours if apprenants_cours > 0 else 1
-                )
+                total_attendu_cours = nb_devoirs_cours * apprenants_cours
                 taux_cours = (
-                    (total_rendus_cours / total_attendu_cours * 100)
+                    min(100.0, total_rendus_cours / total_attendu_cours * 100)
                     if total_attendu_cours > 0
                     else 0
                 )
@@ -538,7 +543,7 @@ class PrincipalDashboardAPIView(APIView):
                                 "nb_rendus": nb_rendus_devoir,
                                 "nb_retards": nb_retards,
                                 "taux_rendu": (
-                                    (nb_rendus_devoir / apprenants_cours * 100)
+                                    round(min(100.0, nb_rendus_devoir / apprenants_cours * 100), 1)
                                     if apprenants_cours > 0
                                     else 0
                                 ),
@@ -593,6 +598,7 @@ class PrincipalDashboardAPIView(APIView):
                     "nb_lecons": nb_lecons,
                     "nb_devoirs": nb_devoirs,
                     "nb_apprenants": apprenants,
+                    "nb_inscrits": nb_inscrits,
                     "taux_rendu_global": round(taux_rendu, 1),
                     "moyenne_globale": round(moyenne_globale, 1) if moyenne_globale else 0,
                     "nb_retards": retards,
@@ -664,14 +670,13 @@ class PrincipalApprenantsCoursAPIView(APIView):
         # comme filet si le schéma venait à changer, sans coût réel.
         if not (cours.departement and cours.departement.parcours):
             return Response([])
-        parcours_nom = cours.departement.parcours.nom
 
-        # Récupérer les apprenants du cours via le parcours
-        apprenants = list(
-            Profile.objects.filter(
-                user_type="apprenant", cursus=parcours_nom, is_active=True
-            ).select_related("user")
-        )
+        # Élèves rattachés au département du cours, avec leur statut
+        # d'abonnement (apps/formation/statistiques.py).
+        dept_id = cours.departement_id
+        ids_apprenants = apprenants_par_departement([dept_id])[dept_id]
+        ids_inscrits = inscrits_par_departement([dept_id])[dept_id]
+        apprenants = list(Profile.objects.filter(user_id__in=ids_apprenants).select_related("user"))
 
         nb_devoirs_total = Devoir.objects.filter(cours_lie=cours).count()
 
@@ -707,6 +712,7 @@ class PrincipalApprenantsCoursAPIView(APIView):
                     "nom": f"{apprenant.user.first_name} {apprenant.user.last_name}".strip()
                     or apprenant.user.username,
                     "email": apprenant.user.email,
+                    "inscrit": apprenant.user_id in ids_inscrits,
                     "taux_rendu": round(taux_rendu, 1),
                     "moyenne": round(moyenne, 1),
                     "dernier_rendu": dernier_rendu.isoformat() if dernier_rendu else None,
@@ -888,8 +894,10 @@ def enseignant_principal_cours(request):
         .prefetch_related("enseignants__user")
     )
 
+    stats = stats_cours(cours)
     data = []
     for c in cours:
+        s = stats[c.id]
         enseignants_data = []
         for e in c.enseignants.all():
             enseignants_data.append(
@@ -912,9 +920,12 @@ def enseignant_principal_cours(request):
                 "description_brief": c.description_brief,
                 "color_code": c.color_code,
                 "icon_name": c.icon_name,
-                "nb_lecons": c.nb_lecons,
-                "nb_devoirs": c.nb_devoirs,
-                "nb_apprenants": c.nb_apprenants,
+                "nb_lecons": s["nb_lecons"],
+                "nb_devoirs": s["nb_devoirs"],
+                "nb_exercices": s["nb_exercices"],
+                "nb_apprenants": s["nb_apprenants"],
+                "nb_inscrits": s["nb_inscrits"],
+                "taux_completion": s["taux_moyen"],
                 "departement": (
                     {
                         "id": c.departement.id,

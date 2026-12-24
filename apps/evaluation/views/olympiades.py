@@ -1255,10 +1255,12 @@ class LierDevoirOlympiadeView(APIView):
         # `cursus_cible()` (P8.1) factorise cette dérivation, auparavant
         # écrite en dur ici — et ne lève plus d'exception si l'organisateur
         # n'a pas (ou plus) de département rattaché.
+        # Comptes actifs (`User.is_active`), comme partout ailleurs dans les
+        # statistiques (apps/formation/statistiques.py).
         nb_apprenants = Profile.objects.filter(
             user_type="apprenant",
             cursus=olympiade.cursus_cible(),
-            is_active=True,
+            user__is_active=True,
         ).count()
 
         # Tarification progressive
