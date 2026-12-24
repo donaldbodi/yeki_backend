@@ -23,7 +23,9 @@ def test_liste_de_reference_dans_l_ordre(client_apprenant, departement):
     reponse = client_apprenant.get(reverse("liste-niveaux"))
     assert reponse.status_code == 200
     assert reponse.data[0] == "6ème"
-    assert reponse.data.index("3ème") < reponse.data.index("Terminale") < reponse.data.index("Licence 1")
+    # « Terminale » et « 1ère », trop vagues, sont remplacés par les séries.
+    assert reponse.data.index("3ème") < reponse.data.index("Terminale C (Tle C)") < reponse.data.index("Licence 1")
+    assert "Terminale" not in reponse.data
     # Un niveau d'ancien cours absent de la table n'est jamais perdu.
     assert "Tle C" in reponse.data
 

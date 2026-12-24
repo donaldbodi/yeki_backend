@@ -75,3 +75,18 @@ def test_tableau_de_bord_cadre_compte_les_vrais_eleves(
     assert (dept["nb_apprenants"], dept["nb_inscrits"]) == (2, 1)
     assert dept["cours"][0]["nb_apprenants"] == 2
 
+
+@pytest.mark.django_db
+def test_niveaux_series_et_niveaux_vagues_desactives():
+    from apps.formation.models import Niveau
+    from apps.formation.services import niveaux_reference
+    from apps.ia.services import _guide_niveau
+
+    noms = niveaux_reference()
+    for nom in ("Seconde C (2nde C)", "Première ABI (1ère ABI)", "Terminale AC (Tle AC)", "6ème"):
+        assert nom in noms
+    assert "Terminale" not in noms and "1ère" not in noms
+    assert noms.index("Seconde A (2nde A)") < noms.index("Première A1 (1ère A1)") < noms.index("Terminale A1 (Tle A1)")
+    assert noms.index("Terminale AC (Tle AC)") < noms.index("Form 1")
+    assert Niveau.objects.filter(nom__contains="(Tle ").count() == 11
+    assert _guide_niveau("Terminale C (Tle C)") == _guide_niveau("Terminale")

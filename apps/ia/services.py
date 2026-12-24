@@ -476,6 +476,18 @@ def _normaliser_niveau(niveau: str) -> str:
     return re.sub(r"\s+", "", sans_accents.lower())
 
 
+def _guide_niveau(niveau: str) -> str:
+    """Consigne de niveau ; les séries (« Terminale C (Tle C) », « Première A1 »…)
+    prennent celle de leur classe."""
+    cle = _normaliser_niveau(niveau or "")
+    if cle in _NIVEAUX_GUIDE:
+        return _NIVEAUX_GUIDE[cle]
+    for prefixe, consigne in _NIVEAUX_GUIDE.items():
+        if cle.startswith(prefixe):
+            return consigne
+    return "adapté au niveau de l'apprenant"
+
+
 def get_system_prompt(
     cours_id: int,
     niveau_apprenant: str,
@@ -488,7 +500,7 @@ def get_system_prompt(
     strictes sont un bloc FIXE, jamais tronqué ; le contexte du cours
     (variable) est ajusté pour tenir dans le budget restant.
     """
-    niveau_desc = _NIVEAUX_GUIDE.get(_normaliser_niveau(niveau_apprenant), "adapté au niveau de l'apprenant")
+    niveau_desc = _guide_niveau(niveau_apprenant)
     ton_departement = _TON_PAR_TYPE_DEPARTEMENT.get(type_departement, _TON_PAR_TYPE_DEPARTEMENT["cursus"])
 
     source_desc = {
