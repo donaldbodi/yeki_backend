@@ -1,5 +1,13 @@
 from django.urls import path
 
+from apps.evaluation.views.import_epreuve import (
+    AnalyserEpreuvePhotosView,
+    CopieCorrigeeView,
+    ImporterEpreuveDevoirView,
+    ImporterEpreuveExerciceView,
+    PhotoReponseDevoirView,
+)
+
 from apps.evaluation.views import (
     ListeExercicesCoursView,
     SoumettreEvaluationView,
@@ -183,6 +191,20 @@ urlpatterns = [
         "soumissions/<int:soumission_id>/detail/",
         DetailSoumissionEnseignantView.as_view(),
         name="soumission-detail",
+    ),
+    # Import d'une épreuve photographiée, photos de réponses, copie corrigée.
+    path("epreuves/analyser-photos/", AnalyserEpreuvePhotosView.as_view(), name="epreuve-analyser-photos"),
+    path("devoirs/<int:devoir_id>/importer/", ImporterEpreuveDevoirView.as_view(), name="devoir-importer"),
+    path("exercices/<int:exercice_id>/importer/", ImporterEpreuveExerciceView.as_view(), name="exercice-importer"),
+    path(
+        "devoirs/<int:devoir_id>/questions/<int:question_id>/photo/",
+        PhotoReponseDevoirView.as_view(),
+        name="devoir-reponse-photo",
+    ),
+    path(
+        "soumissions/<int:soumission_id>/copie-corrigee/",
+        CopieCorrigeeView.as_view(),
+        name="soumission-copie-corrigee",
     ),
     path(
         "soumissions/<int:soumission_id>/corriger/",

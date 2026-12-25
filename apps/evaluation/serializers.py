@@ -773,6 +773,7 @@ class SoumissionResultatSerializer(serializers.ModelSerializer):
     note_sur = serializers.IntegerField(source="devoir.note_sur", read_only=True)
     questions_detail = serializers.SerializerMethodField()
     fichier_correction_url = serializers.SerializerMethodField()
+    copie_corrigee_url = serializers.SerializerMethodField()
 
     class Meta:
         model = SoumissionDevoir
@@ -789,6 +790,7 @@ class SoumissionResultatSerializer(serializers.ModelSerializer):
             "est_suspecte",
             "questions_detail",
             "fichier_correction_url",
+            "copie_corrigee_url",
         ]
 
     def get_questions_detail(self, obj):
@@ -811,6 +813,7 @@ class SoumissionResultatSerializer(serializers.ModelSerializer):
                     "question_enonce": question.enonce,
                     "type_question": question.type_question,
                     "reponse_utilisateur": rep.reponse,
+                    "photo_url": self._url(rep.photo) if rep.photo else None,
                     "choix_selectionne": rep.choix.texte if rep.choix else None,
                     "choix": (
                         [
@@ -842,6 +845,14 @@ class SoumissionResultatSerializer(serializers.ModelSerializer):
                 }
             )
         return result
+
+    def _url(self, fichier):
+        request = self.context.get("request")
+        return request.build_absolute_uri(fichier.url) if request else fichier.url
+
+    def get_copie_corrigee_url(self, obj):
+        """Copie de l'élève annotée par l'enseignant (correction manuelle)."""
+        return self._url(obj.copie_corrigee) if obj.copie_corrigee else None
 
     def get_fichier_correction_url(self, obj):
         if obj.devoir.fichier_correction:

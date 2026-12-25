@@ -1821,8 +1821,11 @@ class DetailSoumissionEnseignantView(APIView):
                     # sur QuestionDevoir (seul `enonce` existe), levait un
                     # AttributeError à chaque appel réel de cette vue.
                     "question_enonce": question.enonce,
+                    "enonce_ordre": question.enonce_devoir.ordre if question.enonce_devoir_id else 1,
                     "type_question": question.type_question,
                     "reponse": rep.reponse,
+                    # Photo du développement jointe par l'élève (réponse directe).
+                    "photo_url": request.build_absolute_uri(rep.photo.url) if rep.photo else None,
                     "est_correct": rep.est_correct,
                     "points_obtenus": rep.points_obtenus,
                     "points_max": question.points,
@@ -1868,6 +1871,13 @@ class DetailSoumissionEnseignantView(APIView):
                 "nb_focus_perdu": soum.nb_focus_perdu,
                 "reponses": reponses,
                 "fichier_soumis": fichier_url,
+                "copie_corrigee": (
+                    request.build_absolute_uri(soum.copie_corrigee.url) if soum.copie_corrigee else None
+                ),
+                "devoir_titre": soum.devoir.titre,
+                "enonces": [
+                    {"ordre": e.ordre, "contenu": e.contenu} for e in soum.devoir.enonces.order_by("ordre")
+                ],
             }
         )
 

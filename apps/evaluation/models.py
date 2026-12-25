@@ -534,6 +534,8 @@ class SoumissionDevoir(models.Model):
         User, on_delete=models.SET_NULL, null=True, blank=True, related_name="corrections"
     )
     corrige_le = models.DateTimeField(null=True, blank=True)
+    # Copie de l'élève annotée par l'enseignant (correction manuelle).
+    copie_corrigee = models.FileField(upload_to="devoirs/copies_corrigees/", null=True, blank=True)
 
     fichier_soumis = models.FileField(
         upload_to="soumissions_devoirs/",
@@ -584,6 +586,8 @@ class ReponseDevoir(models.Model):
     choix = models.ForeignKey(
         ChoixReponse, on_delete=models.SET_NULL, null=True, blank=True
     )  # pour QCM
+    # Photo du développement (réponse directe), jointe par l'élève.
+    photo = models.ImageField(upload_to="devoirs/reponses/", null=True, blank=True)
     est_correct = models.BooleanField(null=True, blank=True)  # rempli à la correction
     points_obtenus = models.FloatField(null=True, blank=True)
 
