@@ -94,6 +94,7 @@ class QuestionForumDetailSerializer(serializers.ModelSerializer):
     reponses = ReponseSerializer(many=True, read_only=True)
     image_url = serializers.SerializerMethodField()
     audio_url = serializers.SerializerMethodField()
+    video_url = serializers.SerializerMethodField()
     vocapic = serializers.SerializerMethodField()
 
     class Meta:
@@ -121,6 +122,7 @@ class QuestionForumDetailSerializer(serializers.ModelSerializer):
             "auteur_avatar_url",
             "image_url",
             "audio_url",
+            "video_url",
             "vocapic",
         ]
 
@@ -155,6 +157,14 @@ class QuestionForumDetailSerializer(serializers.ModelSerializer):
             return obj.image.url
         return None
 
+    def get_video_url(self, obj):
+        """Enregistrement d'un direct publié dans le forum."""
+        seance = getattr(obj, "seance_direct", None)
+        if seance is None or not seance.video:
+            return None
+        request = self.context.get("request")
+        return request.build_absolute_uri(seance.video.url) if request else seance.video.url
+
     def get_audio_url(self, obj):
         if obj.audio:
             request = self.context.get("request")
@@ -172,6 +182,7 @@ class QuestionForumListSerializer(serializers.ModelSerializer):
     nb_reponses = serializers.IntegerField(read_only=True)
     image_url = serializers.SerializerMethodField()
     audio_url = serializers.SerializerMethodField()
+    video_url = serializers.SerializerMethodField()
     vocapic = serializers.SerializerMethodField()
 
     class Meta:
@@ -198,6 +209,7 @@ class QuestionForumListSerializer(serializers.ModelSerializer):
             "auteur_avatar_url",
             "image_url",
             "audio_url",
+            "video_url",
             "vocapic",
         ]
 
@@ -231,6 +243,14 @@ class QuestionForumListSerializer(serializers.ModelSerializer):
                 return request.build_absolute_uri(obj.image.url)
             return obj.image.url
         return None
+
+    def get_video_url(self, obj):
+        """Enregistrement d'un direct publié dans le forum."""
+        seance = getattr(obj, "seance_direct", None)
+        if seance is None or not seance.video:
+            return None
+        request = self.context.get("request")
+        return request.build_absolute_uri(seance.video.url) if request else seance.video.url
 
     def get_audio_url(self, obj):
         if obj.audio:

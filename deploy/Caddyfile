@@ -17,6 +17,11 @@
 	handle /ws/* {
 		reverse_proxy ws:8000
 	}
+	# Directs vidéo : signalisation LiveKit (WebSocket). Le média passe par
+	# les ports UDP/TCP publiés par le service livekit.
+	handle_path /livekit/* {
+		reverse_proxy livekit:7880
+	}
 	handle {
 		reverse_proxy web:8000
 	}

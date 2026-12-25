@@ -144,3 +144,56 @@ class SequenceVocapic(models.Model):
 
     def __str__(self):
         return f"Vocapic {self.ordre} ({'Q' if self.question_id else 'R'})"
+
+
+class SeanceDirect(models.Model):
+    """
+    Direct vidéo d'un forum de cours, animé par l'enseignant principal.
+
+    Programmé (`debut_prevu` dans le futur) ou lancé tout de suite. À l'heure
+    prévue, la séance s'ouvre d'elle-même (commande `ouvrir_directs`, et à la
+    première consultation). Une seule personne parle à la fois (`intervenant`).
+    À la fin, l'enregistrement est publié dans le forum (`question_forum`).
+    """
+
+    STATUTS = [
+        ("programme", "Programmé"),
+        ("en_cours", "En cours"),
+        ("termine", "Terminé"),
+        ("annule", "Annulé"),
+    ]
+
+    cours_id = models.IntegerField(db_index=True)
+    cours_titre = models.CharField(max_length=255, blank=True)
+    titre = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    animateur = models.ForeignKey(User, on_delete=models.CASCADE, related_name="directs_animes")
+    statut = models.CharField(max_length=12, choices=STATUTS, default="programme", db_index=True)
+    debut_prevu = models.DateTimeField()
+    debut_reel = models.DateTimeField(null=True, blank=True)
+    fin_reelle = models.DateTimeField(null=True, blank=True)
+    salle = models.CharField(max_length=80, unique=True)
+    notifie = models.BooleanField(default=False, help_text="Élèves prévenus de l'ouverture")
+
+    # Tour de parole : une seule intervention à la fois.
+    intervenant = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="interventions_direct"
+    )
+    intervention_depuis = models.DateTimeField(null=True, blank=True)
+
+    # Enregistrement (LiveKit Egress) puis publication dans le forum.
+    egress_id = models.CharField(max_length=80, blank=True)
+    video = models.FileField(upload_to="forum/directs/", null=True, blank=True)
+    duree_secondes = models.PositiveIntegerField(default=0)
+    question_forum = models.OneToOneField(
+        QuestionForum, on_delete=models.SET_NULL, null=True, blank=True, related_name="seance_direct"
+    )
+
+    cree_le = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "yeki_forum_seance_direct"
+        ordering = ["-debut_prevu"]
+
+    def __str__(self):
+        return f"{self.titre} ({self.get_statut_display()})"

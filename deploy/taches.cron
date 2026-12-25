@@ -9,3 +9,6 @@ COMPOSE=docker compose -f /opt/yeki/docker-compose.prod.yml
 
 # Publie la dernière version Android sortie sur GitHub (site + mise à jour intégrée).
 */10 * * * * ubuntu $COMPOSE exec -T web python manage.py synchroniser_version_android >>/opt/yeki/backups/taches.log 2>&1
+
+# Ouvre les directs programmés à l'heure prévue (élèves prévenus) ; ferme les séances oubliées.
+* * * * * ubuntu $COMPOSE exec -T web python manage.py ouvrir_directs >>/opt/yeki/backups/taches.log 2>&1

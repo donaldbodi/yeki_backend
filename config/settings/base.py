@@ -298,3 +298,16 @@ CINETPAY_SITE_ID = env("CINETPAY_SITE_ID")
 # l'application de démarrer, seulement faire échouer (fail-closed, 401) toute
 # vérification de signature au moment de l'appel — voir `CinetPayWebhookView`.
 CINETPAY_WEBHOOK_SECRET = env("CINETPAY_WEBHOOK_SECRET", default="")
+
+# ── Directs du forum (LiveKit, logiciel libre auto-hébergé) ──────────────
+# Vides tant que le serveur LiveKit n'est pas installé : les directs
+# répondent alors « non configurés » sans rien casser.
+LIVEKIT_API_KEY = env("LIVEKIT_API_KEY", default="")
+LIVEKIT_API_SECRET = env("LIVEKIT_API_SECRET", default="")
+LIVEKIT_URL_PUBLIQUE = env("LIVEKIT_URL_PUBLIQUE", default="wss://api.yekigroupe.com/livekit")
+LIVEKIT_URL_INTERNE = env("LIVEKIT_URL_INTERNE", default="http://livekit:7880")
+# Dossier partagé avec le conteneur d'enregistrement (Egress).
+LIVEKIT_DOSSIER_ENREGISTREMENTS = env("LIVEKIT_DOSSIER_ENREGISTREMENTS", default="/enregistrements")
+# Enregistrement des directs : à activer quand le service Egress tourne
+# (profil « enregistrement », serveur d'au moins 4 vCPU).
+LIVEKIT_ENREGISTREMENT = env.bool("LIVEKIT_ENREGISTREMENT", default=False)
