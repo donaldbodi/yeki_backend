@@ -1328,3 +1328,113 @@ class CoursParDepartementView(PaginatedListMixin, APIView):
             for c in page
         ]
         return self.get_paginated_response(data)
+
+
+MESSAGE_CONFIRMATION_SUPPRESSION = (
+    "Pour supprimer ce cours, recopiez exactement son titre dans le champ de confirmation."
+)
+
+
+@extend_schema_view(
+    get=extend_schema(
+        summary="Ce que la suppression d'un cours effacerait (enseignant cadre)",
+        description=(
+            "Retourne le nombre de modules, leçons, devoirs, exercices et "
+            "apprenants ayant progressé qui seraient effacés avec le cours."
+        ),
+        tags=["formation"],
+        responses={200: OpenApiTypes.OBJECT},
+        examples=[*ERREURS_COURANTES],
+    ),
+    delete=extend_schema(
+        summary="Supprimer définitivement un cours (enseignant cadre)",
+        description=(
+            "Supprime le cours et tout son contenu (modules, leçons, devoirs, "
+            "exercices, progression des apprenants). Irréversible. Réservé à "
+            "l'enseignant cadre du département du cours. Corps attendu : "
+            '`{"confirmation": "<titre exact du cours>"}`.'
+        ),
+        tags=["formation"],
+        request=OpenApiTypes.OBJECT,
+        responses={200: OpenApiTypes.OBJECT},
+        examples=[*ERREURS_ECRITURE],
+    ),
+)
+class SupprimerCoursParCadreView(APIView):
+    """
+    GET    /api/cours/<cours_id>/supprimer/  → ce qui serait effacé
+    DELETE /api/cours/<cours_id>/supprimer/  → suppression définitive
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def _cours_du_cadre(self, request, cours_id):
+        profile = getattr(request.user, "profile", None)
+        if not profile or profile.user_type != "enseignant_cadre":
+            return None, Response(
+                {"detail": "Accès réservé aux enseignants cadres."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        cours = get_object_or_404(Cours.objects.select_related("departement"), pk=cours_id)
+        if cours.departement.cadre_id != profile.pk:
+            return None, Response(
+                {"detail": "Ce cours n'appartient pas à votre département."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return cours, None
+
+    @staticmethod
+    def _bilan(cours):
+        from apps.evaluation.models import Devoir
+
+        return {
+            "titre": cours.titre,
+            "nb_modules": cours.modules.count(),
+            "nb_lecons": cours.lecons.count(),
+            "nb_devoirs": Devoir.objects.filter(cours_lie=cours).count(),
+            "nb_exercices": cours.exercices.count(),
+            "nb_apprenants_en_cours": cours.progressions.values("apprenant").distinct().count(),
+        }
+
+    def get(self, request, cours_id):
+        cours, erreur = self._cours_du_cadre(request, cours_id)
+        if erreur:
+            return erreur
+        return Response(self._bilan(cours), status=status.HTTP_200_OK)
+
+    @transaction.atomic
+    def delete(self, request, cours_id):
+        from apps.evaluation.models import Devoir
+
+        cours, erreur = self._cours_du_cadre(request, cours_id)
+        if erreur:
+            return erreur
+
+        confirmation = str(request.data.get("confirmation") or "").strip()
+        if confirmation != cours.titre.strip():
+            return Response(
+                {"detail": MESSAGE_CONFIRMATION_SUPPRESSION},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        bilan = self._bilan(cours)
+        departement = cours.departement
+        titre = cours.titre
+        cours_pk = cours.pk
+        # Les devoirs ne sont liés au cours qu'en SET_NULL : sans ce
+        # nettoyage ils resteraient orphelins, sans cours ni élèves.
+        Devoir.objects.filter(cours_lie=cours).delete()
+        cours.delete()
+
+        enregistrer_activite(
+            user=request.user,
+            action="course_deleted",
+            description=f"Cours « {titre} » supprimé définitivement",
+            data={**bilan, "departement": departement.nom},
+            objet_id=cours_pk,
+            objet_type="Cours",
+        )
+        return Response(
+            {"detail": f"Le cours « {titre} » a été supprimé définitivement.", **bilan},
+            status=status.HTTP_200_OK,
+        )

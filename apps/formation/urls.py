@@ -32,6 +32,7 @@ from apps.formation.views import (
     AddEnseignantSecondaireView,
     RemoveEnseignantSecondaireView,
     ModifierCoursParCadreView,
+    SupprimerCoursParCadreView,
     AjouterLeconView,
     LecturesRecentesView,
     MarquerLeconVueView,
@@ -166,6 +167,11 @@ urlpatterns = [
         "cours/<int:cours_id>/update/",
         ModifierCoursParCadreView.as_view(),
         name="cours-modifier-cadre",
+    ),
+    path(
+        "cours/<int:cours_id>/supprimer/",
+        SupprimerCoursParCadreView.as_view(),
+        name="cours-supprimer-cadre",
     ),
     # ── LEÇONS ────────────────────────────────────────────────────
     path("cours/<int:cours_id>/lecons/", AjouterLeconView.as_view(), name="ajouter-lecon"),
