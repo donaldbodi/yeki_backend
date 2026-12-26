@@ -3,6 +3,7 @@ import unicodedata
 from datetime import timedelta
 
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -28,6 +29,7 @@ from apps.core.schema_examples import (
 from apps.core.permissions import AccesMatricePermission
 from apps.core.services import _get_client_ip
 from apps.formation.models import Cours
+from apps.formation.services import MESSAGE_AUTRE_NIVEAU, cours_du_niveau_de
 from apps.evaluation.models import (
     Devoir,
     EnonceDevoir,
@@ -133,9 +135,25 @@ class ListeDevoirsView(PaginatedListMixin, APIView):
         if matiere:
             qs = qs.filter(matiere=matiere)
         if niveau:
-            qs = qs.filter(niveau=niveau)
+            # Le niveau d'un devoir est celui de son cours (champ `niveau`
+            # supprimé du modèle : ce filtre levait une FieldError).
+            qs = qs.filter(cours_lie__niveau__iexact=niveau)
         if cours_id:
             qs = qs.filter(cours_lie_id=cours_id)
+
+        # Apprenant : uniquement les devoirs de son niveau (sauf formations
+        # métier, aux niveaux professionnels, et devoirs sans cours).
+        profil = getattr(request.user, "profile", None)
+        niveau_apprenant = (getattr(profil, "niveau", "") or "").strip()
+        if profil is not None and profil.user_type == "apprenant" and niveau_apprenant:
+            qs = qs.filter(
+                Q(cours_lie__isnull=True)
+                | Q(cours_lie__niveau__iexact=niveau_apprenant)
+                | Q(
+                    cours_lie__departement__est_formation_metier=True,
+                    cours_lie__departement__est_formation_classique=False,
+                )
+            )
 
         # Filtre par statut apprenant (post-queryset)
         if statut_filtre:
@@ -179,6 +197,8 @@ class DetailDevoirView(APIView):
     def get(self, request, devoir_id):
         devoir = get_object_or_404(Devoir, pk=devoir_id, est_publie=True)
         self.check_object_permissions(request, devoir)
+        if not cours_du_niveau_de(request.user, devoir.cours_lie):
+            return Response({"detail": MESSAGE_AUTRE_NIVEAU}, status=status.HTTP_403_FORBIDDEN)
 
         # Vérifier que le devoir est ouvert (ou déjà commencé par l'apprenant)
         soum = SoumissionDevoir.objects.filter(utilisateur=request.user, devoir=devoir).first()
@@ -219,6 +239,8 @@ class DemarrerDevoirView(APIView):
     def post(self, request, devoir_id):
         devoir = get_object_or_404(Devoir, pk=devoir_id, est_publie=True)
         self.check_object_permissions(request, devoir)
+        if not cours_du_niveau_de(request.user, devoir.cours_lie):
+            return Response({"detail": MESSAGE_AUTRE_NIVEAU}, status=status.HTTP_403_FORBIDDEN)
 
         # Vérifier que la date de début est passée
         if timezone.now() < devoir.date_debut:
@@ -307,6 +329,8 @@ class SortirDevoirView(APIView):
     def post(self, request, devoir_id):
         devoir = get_object_or_404(Devoir, pk=devoir_id, est_publie=True)
         self.check_object_permissions(request, devoir)
+        if not cours_du_niveau_de(request.user, devoir.cours_lie):
+            return Response({"detail": MESSAGE_AUTRE_NIVEAU}, status=status.HTTP_403_FORBIDDEN)
 
         soum = get_object_or_404(
             SoumissionDevoir, devoir=devoir, utilisateur=request.user, statut="en_cours"
@@ -457,6 +481,8 @@ class SoumettreDevoirView(APIView):
         # devoir non publié ne doit pas pouvoir recevoir de soumission.
         devoir = get_object_or_404(Devoir, pk=devoir_id, est_publie=True)
         self.check_object_permissions(request, devoir)
+        if not cours_du_niveau_de(request.user, devoir.cours_lie):
+            return Response({"detail": MESSAGE_AUTRE_NIVEAU}, status=status.HTTP_403_FORBIDDEN)
         soum = get_object_or_404(SoumissionDevoir, devoir=devoir, utilisateur=request.user)
 
         if soum.statut in ["soumis", "corrige"]:
@@ -1036,6 +1062,8 @@ class DevoirsCoursView(PaginatedListMixin, APIView):
 
     def get(self, request, cours_id):
         cours = get_object_or_404(Cours, pk=cours_id)
+        if not cours_du_niveau_de(request.user, cours):
+            return Response({"detail": MESSAGE_AUTRE_NIVEAU}, status=403)
 
         try:
             profile = request.user.profile

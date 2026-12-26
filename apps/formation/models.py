@@ -320,6 +320,20 @@ class Departement(models.Model):
     est_certifiante = models.BooleanField(
         default=False, help_text="True si la formation délivre un certificat reconnu"
     )
+    # Certificat généré automatiquement en fin de formation (formations
+    # certifiantes) : image modèle (PNG/JPG) sur laquelle sont écrits le nom
+    # de l'apprenant puis la ligne de détails (formation, date, numéro).
+    modele_certificat = models.ImageField(
+        upload_to="departements/certificats/", null=True, blank=True,
+        help_text="Image modèle du certificat (zones du nom et des détails laissées vides)",
+    )
+    certificat_position_nom = models.FloatField(
+        default=0.45, help_text="Hauteur du nom sur le modèle (0 = haut, 1 = bas)"
+    )
+    certificat_position_details = models.FloatField(
+        default=0.62, help_text="Hauteur de la ligne de détails (0 = haut, 1 = bas)"
+    )
+    certificat_couleur_texte = models.CharField(max_length=7, default="#1F2937")
 
     niveaux_accessibles = models.TextField(
         blank=True,
@@ -815,3 +829,28 @@ class DepartementSuivi(models.Model):
 
     def __str__(self):
         return f"{self.apprenant} suit {self.departement}"
+
+
+class CertificatFormation(models.Model):
+    """
+    Certificat d'un apprenant pour une formation certifiante, généré une
+    seule fois quand il a terminé toutes les leçons de ses cours (voir
+    apps/formation/certificats.py), puis téléchargeable à volonté.
+    """
+
+    apprenant = models.ForeignKey(User, on_delete=models.CASCADE, related_name="certificats_formation")
+    departement = models.ForeignKey(Departement, on_delete=models.CASCADE, related_name="certificats")
+    numero = models.CharField(max_length=30, unique=True)
+    nom_affiche = models.CharField(max_length=200)
+    fichier = models.FileField(upload_to="certificats/")
+    delivre_le = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "yeki_certificat_formation"
+        ordering = ["-delivre_le"]
+        constraints = [
+            models.UniqueConstraint(fields=["apprenant", "departement"], name="unique_certificat_formation")
+        ]
+
+    def __str__(self):
+        return f"{self.numero} — {self.nom_affiche}"

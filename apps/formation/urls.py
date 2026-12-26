@@ -1,5 +1,7 @@
 from django.urls import path
 
+from apps.formation.views.certificats import ApercuCertificatView, ModeleCertificatView, MonCertificatView
+
 from apps.formation.views import (
     MesDepartementsView,
     MonDepartementView,
@@ -104,6 +106,18 @@ urlpatterns = [
     path("departements/", CreerDepartementView.as_view(), name="departement-create"),
     path("departements/<int:pk>/", DepartementUpdateView.as_view(), name="departement-update"),
     path("departements/<int:departement_id>/niveaux/", DepartementNiveauxAPIView.as_view()),
+    # Certificats des formations certifiantes.
+    path(
+        "departements/<int:pk>/modele-certificat/",
+        ModeleCertificatView.as_view(),
+        name="departement-modele-certificat",
+    ),
+    path(
+        "departements/<int:pk>/modele-certificat/apercu/",
+        ApercuCertificatView.as_view(),
+        name="departement-apercu-certificat",
+    ),
+    path("formations/<int:pk>/certificat/", MonCertificatView.as_view(), name="mon-certificat"),
     path("departements/creer/", CreerDepartementView.as_view(), name="departements-creer"),
     path(
         "departements/<int:departement_id>/changer-cadre/",

@@ -205,20 +205,39 @@ def cours_pour_apprenant(dept, profile):
     """
     Cours d'un département tels qu'un apprenant doit les voir, selon le
     contexte du département (jamais mélangé avec un autre département) :
-    - formation : tous ses cours — leurs niveaux sont des niveaux de
-      formation (débutant, avancé…), pas le niveau scolaire de l'apprenant.
-      Bug corrigé : filtrés jusqu'ici sur le niveau scolaire, une formation
-      métier apparaissait avec 0 module ;
-    - prépa concours (et cursus) : les cours du niveau de l'apprenant s'il y
-      en a, sinon tous (un concours peut ne viser qu'un niveau).
+    - formation métier : tous ses cours — leurs niveaux sont des niveaux
+      professionnels (débutant, avancé…), pas le niveau scolaire ;
+    - formation classique, prépa concours et cursus : UNIQUEMENT les cours
+      du niveau de l'apprenant (plus de repli sur « tous les cours » : un
+      apprenant de Seconde ne voit jamais les cours de Terminale).
+    Sans niveau renseigné (anciens comptes), tous les cours.
     """
     qs = Cours.objects.filter(departement=dept)
-    type_parcours = dept.parcours.type_parcours if dept.parcours_id else ""
-    if type_parcours == "formation" or dept.est_formation_metier or dept.est_formation_classique:
+    if dept.est_formation_metier and not dept.est_formation_classique:
         return qs
     niveau = ((profile.niveau if profile else "") or "").strip()
-    if niveau:
-        du_niveau = qs.filter(niveau__iexact=niveau)
-        if du_niveau.exists():
-            return du_niveau
-    return qs
+    if not niveau:
+        return qs
+    return qs.filter(niveau__iexact=niveau)
+
+
+MESSAGE_AUTRE_NIVEAU = "Ce cours n'est pas proposé à votre niveau."
+
+
+def cours_du_niveau_de(user, cours) -> bool:
+    """
+    Un apprenant ne voit que les cours de SON niveau (même règle que
+    `cours_pour_apprenant`) : vrai pour les enseignants et administrateurs,
+    pour les formations métier (niveaux professionnels), et pour un
+    apprenant sans niveau renseigné.
+    """
+    if cours is None:
+        return True
+    profile = getattr(user, "profile", None)
+    if profile is None or profile.user_type != "apprenant":
+        return True
+    dept = cours.departement
+    if dept.est_formation_metier and not dept.est_formation_classique:
+        return True
+    niveau = (profile.niveau or "").strip().lower()
+    return not niveau or (cours.niveau or "").strip().lower() == niveau

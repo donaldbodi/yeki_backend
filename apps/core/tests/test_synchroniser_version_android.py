@@ -65,5 +65,8 @@ def test_application_installee_voit_la_mise_a_jour(github):
 def test_site_propose_la_version_publiee(github, client):
     call_command("synchroniser_version_android")
     html = client.get("/", HTTP_HOST="yekigroupe.com").content.decode()
-    assert 'href="https://github.com/x/releases/download/v1.0.4/yeki-v1.0.4.apk"' in html
+    # Le bouton passe par le lien compté, qui mène à l'APK publié.
+    assert 'href="/telecharger/android/"' in html
+    redirection = client.get("/telecharger/android/", HTTP_HOST="yekigroupe.com")
+    assert redirection["Location"] == "https://github.com/x/releases/download/v1.0.4/yeki-v1.0.4.apk"
     assert "Version v1.0.4" in html

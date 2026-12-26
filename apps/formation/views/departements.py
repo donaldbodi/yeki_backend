@@ -38,6 +38,12 @@ from apps.formation.models import Parcours, Departement, Cours, DemandeAccesForm
 from apps.formation.serializers import DepartementSerializer, DepartementUpdateSerializer
 from apps.formation.services import _progression_cours, _serialise_departement_detail, cours_pour_apprenant
 
+MESSAGE_UN_SEUL_TYPE = "Une formation est soit métier, soit classique : choisissez un seul type."
+
+
+def _vrai(v) -> bool:
+    return v.lower() in ("true", "1", "yes") if isinstance(v, str) else bool(v)
+
 
 @extend_schema_view(
     post=extend_schema(
@@ -160,6 +166,8 @@ class CreerDepartementView(APIView):
                     },
                     status=400,
                 )
+            if est_formation_metier and est_formation_classique:
+                return Response({"detail": MESSAGE_UN_SEUL_TYPE}, status=400)
         else:
             est_prepa_concours = False
             est_formation_metier = False
@@ -340,6 +348,8 @@ class AdminUpdateDepartementView(APIView):
                         },
                         status=400,
                     )
+                if _vrai(est_metier) and _vrai(est_classique):
+                    return Response({"detail": MESSAGE_UN_SEUL_TYPE}, status=400)
 
         # ── Utiliser le serializer ────────────────────────────────
         serializer = DepartementUpdateSerializer(

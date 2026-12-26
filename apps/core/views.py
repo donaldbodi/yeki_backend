@@ -2,7 +2,8 @@ from datetime import date
 
 from django.conf import settings
 from django.http import HttpResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.templatetags.static import static
 
 from rest_framework import status
@@ -18,6 +19,7 @@ from drf_spectacular.utils import (
 )
 from drf_spectacular.types import OpenApiTypes
 
+from apps.core import frequentation
 from apps.core.models import HistoriqueActivite, AppVersion, ParametreSysteme
 from apps.core.vitrine_textes import LANGUES as LANGUES_VITRINE, TEXTES as TEXTES_VITRINE, langue_de
 from apps.core.pagination import PaginatedListMixin
@@ -58,6 +60,7 @@ def _derniere_version(platform):
 
 def landing(request):
     langue = langue_de(request)
+    frequentation.enregistrer(request, "site")
     t = TEXTES_VITRINE[langue]
     version = _derniere_version("android")
     apk_url = (version.download_url if version else "") or static(APK_PAR_DEFAUT)
@@ -70,7 +73,7 @@ def landing(request):
     for code in ("android", "ios", "desktop", "web"):
         nom, systeme, action = t["plateformes"][code]
         if code == "android":
-            url, numero = apk_url, (version.version_name if version else "")
+            url, numero = reverse("telecharger-android") if version or apk_url else "", (version.version_name if version else "")
         elif code == "web":
             url, numero = url_web, ""
         else:
@@ -951,3 +954,24 @@ class ParametresPubliquesView(APIView):
                 "mode_paiement": ParametreSysteme.get("mode_paiement", default="manuel"),
             }
         )
+
+
+def telecharger_android(request):
+    """Lien « Télécharger l'APK » du site : compte le téléchargement puis
+    redirige vers le fichier de la dernière version publiée."""
+    version = _derniere_version("android")
+    apk_url = (version.download_url if version else "") or static(APK_PAR_DEFAUT)
+    frequentation.enregistrer(request, "android")
+    return redirect(apk_url)
+
+
+class VisiteWebView(APIView):
+    """POST /api/frequentation/web/ : ouverture de Yéki Web (une fois par session)."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    @extend_schema(tags=["core"], summary="Compter une visite de Yéki Web", request=None, responses={204: None})
+    def post(self, request):
+        frequentation.enregistrer(request, "web")
+        return Response(status=204)

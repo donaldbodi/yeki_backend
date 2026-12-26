@@ -9,6 +9,8 @@ from apps.accounts.services import _nom_profil
 from apps.evaluation.services import ClassementService
 from apps.formation.models import Parcours, Departement, Cours, Lecon
 from apps.formation.serializers import ParcoursSerializer, DepartementSerializer, CoursSerializer
+from apps.formation.views.certificats import infos_modele
+from apps.core.frequentation import resume as resume_frequentation
 from apps.formation.statistiques import (
     apprenants_et_inscrits,
     apprenants_et_inscrits_plateforme,
@@ -150,6 +152,8 @@ class AdminGeneralDashboardView(APIView):
             ).count(),
             "nb_lecons": Lecon.objects.count(),
         }
+        # Fréquentation du site, de Yéki Web et téléchargements Android.
+        stats["frequentation"] = resume_frequentation()
 
         # Somme brute des points d'exercices de leurs cours (pas de moyenne,
         # P6.1) — un enseignant avec plus d'exercices/apprenants a
@@ -358,6 +362,8 @@ class EnseignantAdminDashboardView(APIView):
                 "domaine": dept.domaine,
                 "ville": dept.ville,
                 "est_certifiante": dept.est_certifiante,
+                # Modèle du certificat (formations certifiantes).
+                **infos_modele(request, dept),
                 # ✅ Ajout du niveau_formation
                 "niveau_formation": (
                     dept.niveau_formation if hasattr(dept, "niveau_formation") else None

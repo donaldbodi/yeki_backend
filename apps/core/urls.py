@@ -2,6 +2,7 @@ from django.urls import path
 
 from apps.core.views import (
     landing,
+    VisiteWebView,
     HistoriqueActiviteView,
     HistoriqueStatsView,
     LatestVersionView,
@@ -15,6 +16,7 @@ from apps.core.views import (
 
 urlpatterns = [
     path("landing/", landing, name="landing"),
+    path("frequentation/web/", VisiteWebView.as_view(), name="frequentation-web"),
     path("historique/", HistoriqueActiviteView.as_view(), name="historique"),
     path("historique/stats/", HistoriqueStatsView.as_view(), name="historique-stats"),
     path("latest-version/", LatestVersionView.as_view(), name="latest-version"),

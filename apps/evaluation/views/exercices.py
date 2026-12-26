@@ -25,6 +25,7 @@ from apps.core.schema_examples import (
     PARAMS_PAGINATION,
 )
 from apps.formation.models import Cours, Module
+from apps.formation.services import MESSAGE_AUTRE_NIVEAU, cours_du_niveau_de
 from apps.evaluation.models import (
     Exercice,
     SessionExercice,
@@ -99,6 +100,8 @@ class ListeExercicesCoursView(PaginatedListMixin, APIView):
 
     def get(self, request, cours_id):
         cours = get_object_or_404(Cours, pk=cours_id)
+        if not cours_du_niveau_de(request.user, cours):
+            return Response({"detail": MESSAGE_AUTRE_NIVEAU}, status=403)
 
         # Base queryset
         exercices = Exercice.objects.filter(cours=cours)

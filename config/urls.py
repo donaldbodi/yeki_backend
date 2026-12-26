@@ -10,7 +10,7 @@ from django.contrib import admin
 from django.urls import path, include, re_path
 from django.views.static import serve as serve_static
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
-from apps.core.views import conditions, confidentialite, landing, robots_txt, sitemap_xml
+from apps.core.views import conditions, confidentialite, landing, robots_txt, sitemap_xml, telecharger_android
 
 urlpatterns = [
     path("", landing, name="landing"),
@@ -18,6 +18,7 @@ urlpatterns = [
     path("confidentialite/", confidentialite, name="confidentialite"),
     path("conditions/", conditions, name="conditions"),
     path("sitemap.xml", sitemap_xml, name="sitemap-xml"),
+    path("telecharger/android/", telecharger_android, name="telecharger-android"),
     path("admin/", admin.site.urls),
     # ── Documentation API (P1.6) ────────────────────────────────────────────
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),

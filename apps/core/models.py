@@ -277,3 +277,31 @@ class ParametreSysteme(models.Model):
 
         cache.set(cache_key, valeur, timeout=None)
         return valeur
+
+
+class Frequentation(models.Model):
+    """
+    Compteurs de l'administrateur général : visites du site vitrine et de
+    Yéki Web, téléchargements de l'application Android depuis le site.
+    Une ligne par (jour, source, visiteur) ; `empreinte` est un hachage
+    salé de l'adresse IP et du navigateur (aucune donnée personnelle en
+    clair) ; `nombre` compte les passages répétés du même visiteur.
+    """
+
+    SOURCES = [
+        ("site", "Site vitrine"),
+        ("web", "Yéki Web"),
+        ("android", "Téléchargement Android"),
+    ]
+
+    jour = models.DateField()
+    source = models.CharField(max_length=10, choices=SOURCES)
+    empreinte = models.CharField(max_length=64)
+    nombre = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        db_table = "yeki_frequentation"
+        constraints = [
+            models.UniqueConstraint(fields=["jour", "source", "empreinte"], name="unique_frequentation_jour")
+        ]
+        indexes = [models.Index(fields=["source", "jour"], name="yeki_freq_source_jour")]

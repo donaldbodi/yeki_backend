@@ -15,6 +15,11 @@ WORKDIR /app
 # libjpeg/zlib) sous forme de wheels manylinux — aucun paquet système
 # supplémentaire nécessaire pour l'instant. À revoir si un futur ajout à
 # requirements.txt en réclame un (ex. WeasyPrint pour des PDF générés).
+# Polices DejaVu : texte des certificats de fin de formation
+# (apps/formation/certificats.py).
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 

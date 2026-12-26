@@ -31,7 +31,7 @@ def test_accueil_utilise_la_version_android_publiee(client):
         download_url="https://cdn.exemple.test/yeki.apk", min_version_code=1, is_active=True,
     )
     html = client.get("/", HTTP_HOST="yekigroupe.com").content.decode()
-    assert 'href="https://cdn.exemple.test/yeki.apk"' in html
+    assert 'href="/telecharger/android/"' in html
     assert '"downloadUrl": "https://cdn.exemple.test/yeki.apk"' in html
     assert "Version v1.2.0" in html
 
@@ -93,3 +93,33 @@ def test_aucune_mention_de_pays_ou_de_langue_reservee(client):
         html = client.get(f"/?lang={lang}", HTTP_HOST="yekigroupe.com").content.decode().lower()
         for mot in ("cameroun", "cameroon", "francophone"):
             assert mot not in html
+
+
+def test_telechargement_android_compte_et_redirige(client):
+    from apps.core.frequentation import resume
+    from apps.core.models import Frequentation
+
+    AppVersion.objects.create(
+        platform="android", canal="stable", version_code=7, version_name="v1.2.0",
+        download_url="https://cdn.exemple.test/yeki.apk", min_version_code=1, is_active=True,
+    )
+    navigateur = "Mozilla/5.0 (Linux; Android 13) Chrome/120 Mobile"
+    for _ in range(2):
+        reponse = client.get("/telecharger/android/", HTTP_HOST="yekigroupe.com", HTTP_USER_AGENT=navigateur)
+        assert reponse.status_code == 302 and reponse["Location"] == "https://cdn.exemple.test/yeki.apk"
+    # Un robot n'est pas compté.
+    client.get("/telecharger/android/", HTTP_HOST="yekigroupe.com", HTTP_USER_AGENT="Googlebot/2.1")
+    ligne = Frequentation.objects.get(source="android")
+    assert ligne.nombre == 2
+    assert resume()["android"]["total"] == {"visiteurs": 1, "total": 2}
+
+
+def test_visite_du_site_et_de_yeki_web_comptees(client):
+    from apps.core.frequentation import resume
+
+    navigateur = "Mozilla/5.0 (Windows NT 10.0) Firefox/130"
+    client.get("/", HTTP_HOST="yekigroupe.com", HTTP_USER_AGENT=navigateur)
+    assert client.post("/api/frequentation/web/", HTTP_USER_AGENT=navigateur).status_code == 204
+    chiffres = resume()
+    assert chiffres["site"]["aujourdhui"]["visiteurs"] == 1
+    assert chiffres["web"]["trente_jours"]["visiteurs"] == 1

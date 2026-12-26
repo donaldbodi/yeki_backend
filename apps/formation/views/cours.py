@@ -45,7 +45,9 @@ from apps.formation.serializers import (
     LeconSerializer,
 )
 from apps.formation.services import (
+    MESSAGE_AUTRE_NIVEAU,
     _progression_cours,
+    cours_du_niveau_de,
     niveaux_distincts,
     niveaux_formation_disponibles,
     niveaux_reference,
@@ -501,6 +503,8 @@ class ModuleListByCoursView(PaginatedListMixin, APIView):
 
     def get(self, request, cours_id):
         cours = get_object_or_404(Cours, id=cours_id)
+        if not cours_du_niveau_de(request.user, cours):
+            return Response({"detail": MESSAGE_AUTRE_NIVEAU}, status=403)
 
         modules = Module.objects.filter(cours=cours).prefetch_related("lecons").order_by("ordre")
 
