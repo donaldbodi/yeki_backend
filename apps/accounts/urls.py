@@ -1,5 +1,7 @@
 from django.urls import path
 
+from apps.accounts.views.ecoles import rechercher_ecoles
+
 from apps.accounts.views import (
     LogoutView,
     RegisterView,
@@ -50,6 +52,7 @@ urlpatterns = [
     path("auth/changer-niveau/", ChangerNiveauView.as_view(), name="changer-niveau"),
     # ── PROFIL ────────────────────────────────────────────────────
     path("profil/me/", ProfilMeView.as_view(), name="profil-me"),
+    path("ecoles/", rechercher_ecoles, name="rechercher-ecoles"),
     path("profil/update/", ProfilUpdateView.as_view(), name="profil-update"),
     path("profil/delete/", ProfilDeleteView.as_view(), name="profil-delete"),
     path("profil/stats/", ProfilStatsView.as_view(), name="profil-stats"),

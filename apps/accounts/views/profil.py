@@ -172,27 +172,7 @@ class ProfilStatsView(APIView):
         stats = {}
 
         if role == "apprenant":
-            # Nombre de cours disponibles dans son cursus
-            nb_cours = (
-                Cours.objects.filter(departement__parcours__nom=profile.cursus).count()
-                if profile.cursus
-                else 0
-            )
-            # Devoirs : tous les devoirs (on peut filtrer plus tard)
-            nb_devoirs = SoumissionDevoir.objects.filter(utilisateur=request.user).count()
-            # Évaluations : score moyen
-            evals = EvaluationExercice.objects.filter(user=request.user)
-            if evals.exists():
-                moyenne = (
-                    sum((e.score / e.total * 20) for e in evals if e.total > 0) / evals.count()
-                )
-            else:
-                moyenne = 0.0
-            stats = {
-                "nb_cours": nb_cours,
-                "nb_devoirs": nb_devoirs,
-                "moyenne": round(moyenne, 1),
-            }
+            stats = statistiques_apprenant(request.user, profile)
 
         elif role in ["enseignant_principal", "enseignant"]:
             if role == "enseignant_principal":
@@ -225,3 +205,54 @@ class ProfilStatsView(APIView):
             stats = {"nb_cours": 0, "nb_devoirs": 0, "moyenne": 0.0}
 
         return Response(stats, status=200)
+
+
+def statistiques_apprenant(user, profile):
+    """
+    Statistiques du profil d'un apprenant, cohérentes avec le classement :
+    - `nb_cours` : cours de son département (à défaut, de son parcours) ;
+    - `nb_devoirs` : devoirs rendus (soumis, en retard ou corrigés) ;
+    - `moyenne` (/20) : exercices et devoirs corrigés, pondérés comme au
+      classement (poids de l'étoile d'un exercice, coefficient d'un devoir) ;
+      `moyenne_exercices` et `moyenne_devoirs` (/20) en détail.
+    """
+    from apps.evaluation.services import ClassementService
+
+    if profile.departement_id:
+        nb_cours = Cours.objects.filter(departement_id=profile.departement_id).count()
+    elif profile.cursus:
+        nb_cours = Cours.objects.filter(departement__parcours__nom=profile.cursus).count()
+    else:
+        nb_cours = 0
+
+    rendus = SoumissionDevoir.objects.filter(utilisateur=user, statut__in=["soumis", "en_retard", "corrige"])
+    poids = ClassementService.poids_par_etoile()
+
+    exercices = [
+        (score / total * 20, poids.get(etoiles, 1.0))
+        for score, total, etoiles in EvaluationExercice.objects.filter(user=user).values_list(
+            "score", "total", "exercice__etoiles"
+        )
+        if total
+    ]
+    devoirs = [
+        (note / note_sur * 20, coefficient or 1.0)
+        for note, note_sur, coefficient in rendus.filter(statut="corrige", note__isnull=False).values_list(
+            "note", "devoir__note_sur", "devoir__coefficient"
+        )
+        if note_sur
+    ]
+
+    def moyenne(notes):
+        total_poids = sum(p for _, p in notes)
+        return round(sum(n * p for n, p in notes) / total_poids, 1) if total_poids else 0.0
+
+    return {
+        "nb_cours": nb_cours,
+        "nb_devoirs": rendus.count(),
+        "nb_devoirs_corriges": len(devoirs),
+        "nb_exercices": len(exercices),
+        "moyenne": moyenne(exercices + devoirs),
+        "moyenne_exercices": moyenne(exercices),
+        "moyenne_devoirs": moyenne(devoirs),
+    }

@@ -107,3 +107,39 @@ def _notifier_devoir_corrige(sender, instance, created, **kwargs):
         objet_type="Devoir",
         action_route=f"/devoirs/{instance.devoir.id}/resultat",
     )
+
+
+def route_classement(departement):
+    """Route Flutter du classement d'un département (`AppPath.departementClassement`)."""
+    from urllib.parse import quote
+
+    return f"/departements/{departement.id}/classement?departementNom={quote(departement.nom)}"
+
+
+@receiver(post_save, sender=SoumissionDevoir)
+def _reclasser_apres_correction(sender, instance, created, **kwargs):
+    """Une note de devoir compte au classement (note × coefficient) : le
+    classement du département est recalculé dès la correction, et
+    l'apprenant est prévenu s'il gagne des places."""
+    if instance.statut != "corrige" or instance.note is None:
+        return
+    cours = instance.devoir.cours_lie
+    if cours is None:
+        return
+    from apps.evaluation.services import ClassementService
+
+    departement = cours.departement
+    gain = ClassementService.recalculer_et_detecter_gain(instance.utilisateur, departement)
+    if gain:
+        creer_notification(
+            utilisateur=instance.utilisateur,
+            type_notif="classement",
+            titre="Vous avez gagné des places au classement !",
+            contenu=(
+                f"Vous êtes passé du rang {gain['ancien_rang']} au rang "
+                f"{gain['nouveau_rang']} dans le classement de votre département."
+            ),
+            objet_type="Departement",
+            objet_id=departement.id,
+            action_route=route_classement(departement),
+        )

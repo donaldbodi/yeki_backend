@@ -218,7 +218,10 @@ class AjouterProfilEnseignantView(APIView):
 
     @extend_schema(
         summary="Ajouter un profil enseignant (compte lié)",
-        description="Crée un compte enseignant lié, en attente de validation.",
+        description=(
+            "Ouvert aux enseignants, principaux, cadres et coordonnateurs : crée un compte "
+            "lié de type enseignant secondaire (« enseignant »), en attente de validation."
+        ),
         tags=["accounts"],
         request=OpenApiTypes.OBJECT,
         responses={201: OpenApiTypes.OBJECT},
@@ -270,7 +273,8 @@ class AjouterProfilEnseignantView(APIView):
         return Response(
             {
                 "detail": (
-                    "Votre nouveau profil est créé et attend la validation de l'administration. "
+                    "Votre nouveau profil d'enseignant secondaire est créé et attend la validation "
+                    "de l'administration. "
                     "Vous pourrez ensuite y passer depuis « Changer de profil »."
                 ),
                 "compte": resume_compte(nouveau),

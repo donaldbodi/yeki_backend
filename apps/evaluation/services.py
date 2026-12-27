@@ -24,6 +24,10 @@ d'exercice (P6.3, décision qui REMPLACE explicitement le choix P6.1 de
 faire une différence entre les exercices de 5,4,3,2,1 étoiles »). Poids
 lus depuis `ParametreClassement` (jamais en dur), progression
 volontairement NON LINÉAIRE (un 5★ vaut bien plus que 5× un 1★).
+
+Les devoirs corrigés comptent aussi (v1.1.18) : note × coefficient du
+devoir. Seuls les points de la période de classement en cours comptent :
+ceux d'avant sont archivés par `Departement.reinitialiser_periode`.
 """
 
 from django.contrib.auth.models import User
@@ -35,7 +39,7 @@ from apps.evaluation.models import (
     RangApprenant,
     ScoreDetail,
 )
-from apps.formation.models import Cours, Departement
+from apps.formation.models import Departement
 
 
 class ClassementService:
@@ -86,26 +90,95 @@ class ClassementService:
         )
         return {etoiles: poids_bruts.get(f"etoile_{etoiles}", 1.0) for etoiles in range(1, 6)}
 
+    @staticmethod
+    def _debut_periode(departement: Departement):
+        """Début de la période de classement en cours : les points d'avant
+        sont archivés (`Departement.reinitialiser_periode`) et ne comptent plus."""
+        return getattr(departement, "date_debut_periode", None)
+
+    @classmethod
+    def points_par_apprenant(cls, departement: Departement, apprenant=None, poids_par_etoile=None) -> dict:
+        """
+        Points de classement de la période en cours, par apprenant :
+        `{user_id: {"exercices": x, "notes_devoirs": y, "recents": z}}`.
+
+        - Exercices : points de la dernière évaluation × poids de l'étoile
+          (P6.3).
+        - Devoirs corrigés du département : note × coefficient du devoir
+          (le coefficient, choisi par l'enseignant, ne descend jamais sous
+          le poids d'un exercice 3 étoiles — P17.14). Un devoir d'olympiade
+          (sans cours) n'entre pas ici.
+        - `recents` : part gagnée ces 7 derniers jours (progression).
+        """
+        from datetime import timedelta
+
+        from django.db.models import Q
+        from django.utils import timezone
+
+        from apps.evaluation.models import SoumissionDevoir
+
+        if poids_par_etoile is None:
+            poids_par_etoile = cls.poids_par_etoile()
+        debut = cls._debut_periode(departement)
+        il_y_a_7_jours = timezone.now() - timedelta(days=7)
+
+        evaluations = EvaluationExercice.objects.filter(exercice__cours__departement=departement)
+        soumissions = SoumissionDevoir.objects.filter(
+            devoir__cours_lie__departement=departement, statut="corrige", note__isnull=False
+        )
+        if apprenant is not None:
+            evaluations = evaluations.filter(user=apprenant)
+            soumissions = soumissions.filter(utilisateur=apprenant)
+        if debut is not None:
+            evaluations = evaluations.filter(
+                Q(tentative_finale__date_tentative__gte=debut) | Q(tentative_finale__isnull=True, date__gte=debut)
+            )
+            soumissions = soumissions.filter(Q(corrige_le__gte=debut) | Q(corrige_le__isnull=True, soumis_le__gte=debut))
+
+        points = {}
+
+        def ligne(user_id):
+            return points.setdefault(user_id, {"exercices": 0.0, "notes_devoirs": 0.0, "recents": 0.0})
+
+        for user_id, score, etoiles, date_tentative, date_eval in evaluations.values_list(
+            "user_id", "score", "exercice__etoiles", "tentative_finale__date_tentative", "date"
+        ):
+            valeur = (score or 0) * poids_par_etoile.get(etoiles, 1.0)
+            ligne(user_id)["exercices"] += valeur
+            if (date_tentative or date_eval) and (date_tentative or date_eval) >= il_y_a_7_jours:
+                ligne(user_id)["recents"] += valeur
+
+        for user_id, note, coefficient, corrige_le in soumissions.values_list(
+            "utilisateur_id", "note", "devoir__coefficient", "corrige_le"
+        ):
+            valeur = (note or 0) * (coefficient or 1.0)
+            ligne(user_id)["notes_devoirs"] += valeur
+            if corrige_le and corrige_le >= il_y_a_7_jours:
+                ligne(user_id)["recents"] += valeur
+        return points
+
+    @staticmethod
+    def _progression(total: float, recents: float) -> float:
+        """Part du score gagnée en 7 jours, en % du score d'il y a 7 jours (0 à 100)."""
+        if recents <= 0:
+            return 0.0
+        avant = total - recents
+        if avant <= 0:
+            return 100.0
+        return round(min(100.0, recents / avant * 100), 1)
+
     @classmethod
     def score_departement(cls, apprenant, departement: Departement, poids_par_etoile=None) -> float:
         """
-        Somme PONDÉRÉE (P6.3) des points de la dernière évaluation de
-        chaque exercice du département : `evaluation.score × poids de
-        l'étoile de l'exercice` — pas de moyenne, pas de pourcentage.
-        `apprenant` peut être un `User` ou un id (Django résout les deux
-        de façon identique pour un filtre exact). `poids_par_etoile`
-        permet à un appelant qui traite plusieurs apprenants (voir
-        `calculer_classement_departement`) de ne charger les poids
-        qu'une seule fois plutôt qu'à chaque apprenant.
+        Score de classement d'un apprenant dans un département pour la
+        période en cours : somme PONDÉRÉE des exercices (score × poids de
+        l'étoile, P6.3) + des devoirs corrigés (note × coefficient) — pas
+        de moyenne, pas de pourcentage. `apprenant` : `User` ou id.
         """
-        if poids_par_etoile is None:
-            poids_par_etoile = cls.poids_par_etoile()
-
-        cours_ids = Cours.objects.filter(departement=departement).values_list("id", flat=True)
-        evaluations = EvaluationExercice.objects.filter(
-            user=apprenant, exercice__cours_id__in=cours_ids
-        ).values_list("score", "exercice__etoiles")
-        return sum(score * poids_par_etoile.get(etoiles, 1.0) for score, etoiles in evaluations)
+        p = cls.points_par_apprenant(departement, apprenant, poids_par_etoile)
+        apprenant_id = getattr(apprenant, "id", apprenant)
+        detail = p.get(apprenant_id, {})
+        return detail.get("exercices", 0.0) + detail.get("notes_devoirs", 0.0)
 
     @staticmethod
     def score_total_exercices_enseignant(enseignant, departements=None) -> float:
@@ -124,51 +197,38 @@ class ClassementService:
     @classmethod
     def calculer_classement_departement(cls, departement: Departement, limit=None) -> list[dict]:
         """
-        Classe, par score décroissant, tous les apprenants ayant au moins
-        une évaluation d'exercice dans ce département.
+        Classe, par score décroissant, tous les apprenants ayant des points
+        (exercices ou devoirs corrigés) dans ce département sur la période
+        en cours. Chaque ligne porte le détail par catégorie et la
+        progression sur 7 jours.
         """
-        cours_ids = Cours.objects.filter(departement=departement).values_list("id", flat=True)
-        apprenant_ids = (
-            EvaluationExercice.objects.filter(exercice__cours_id__in=cours_ids)
-            .values_list("user_id", flat=True)
-            .distinct()
-        )
-
-        # Poids chargés UNE SEULE FOIS pour tout le département (P6.3),
-        # pas à chaque apprenant de la boucle ci-dessous.
-        poids_par_etoile = cls.poids_par_etoile()
-
-        # `nom`/`username` chargés en masse (une requête, pas une par
-        # apprenant) — absents jusqu'ici de la réponse alors que le
-        # frontend les lisait déjà (`item['nom']`/`item['username']`),
-        # rendant les noms systématiquement vides dans le classement
-        # affiché (P11.8, bug confirmé en même temps que le câblage de
-        # `YkLeaderboard`).
+        points = cls.points_par_apprenant(departement)
         utilisateurs = {
             u["id"]: u
-            for u in User.objects.filter(id__in=apprenant_ids).values(
-                "id", "first_name", "last_name", "username"
-            )
+            for u in User.objects.filter(id__in=points.keys()).values("id", "first_name", "last_name", "username")
         }
 
         resultats = []
-        for apprenant_id in apprenant_ids:
-            rang_existant = RangApprenant.objects.filter(
-                apprenant_id=apprenant_id, departement=departement
-            ).first()
+        for apprenant_id, detail in points.items():
             u = utilisateurs.get(apprenant_id, {})
             nom = f"{u.get('first_name', '')} {u.get('last_name', '')}".strip() or u.get("username", "")
+            score = detail["exercices"] + detail["notes_devoirs"]
             resultats.append(
                 {
                     "apprenant_id": apprenant_id,
                     "nom": nom,
                     "username": u.get("username", ""),
-                    "score": cls.score_departement(apprenant_id, departement, poids_par_etoile),
-                    "progression": rang_existant.progression_semaine if rang_existant else 0.0,
+                    "score": round(score, 2),
+                    "progression": cls._progression(score, detail["recents"]),
+                    "detail": {
+                        "exercices": round(detail["exercices"], 2),
+                        "notes_devoirs": round(detail["notes_devoirs"], 2),
+                    },
                 }
             )
 
-        resultats.sort(key=lambda r: r["score"], reverse=True)
+        # Égalité de score : ordre alphabétique (stable d'un appel à l'autre).
+        resultats.sort(key=lambda r: (-r["score"], r["nom"].lower(), r["apprenant_id"]))
         for position, r in enumerate(resultats, start=1):
             r["rang"] = position
 
@@ -179,19 +239,25 @@ class ClassementService:
     @classmethod
     def mettre_a_jour_rangs_departement(cls, departement: Departement) -> int:
         """Recalcule et persiste le classement d'un département dans
-        `RangApprenant` (+ `ScoreDetail` catégorie "exercices")."""
+        `RangApprenant` (score, rang, progression) + `ScoreDetail`
+        (« exercices », « notes_devoirs »). Un apprenant sans point sur la
+        période en cours n'a plus de rang (son ancien rang est archivé)."""
         classement = cls.calculer_classement_departement(departement)
+        classes = []
         for entree in classement:
             rang_apprenant, _created = RangApprenant.objects.update_or_create(
                 apprenant_id=entree["apprenant_id"],
                 departement=departement,
-                defaults={"score": entree["score"], "rang": entree["rang"]},
+                defaults={"score": entree["score"], "rang": entree["rang"], "progression_semaine": entree["progression"]},
             )
-            ScoreDetail.objects.update_or_create(
-                rang_apprenant=rang_apprenant,
-                categorie="exercices",
-                defaults={"score": entree["score"]},
-            )
+            classes.append(entree["apprenant_id"])
+            for categorie, score in entree["detail"].items():
+                ScoreDetail.objects.update_or_create(
+                    rang_apprenant=rang_apprenant,
+                    categorie=categorie,
+                    defaults={"score": score},
+                )
+        RangApprenant.objects.filter(departement=departement).exclude(apprenant_id__in=classes).delete()
         return len(classement)
 
     @classmethod

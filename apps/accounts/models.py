@@ -132,3 +132,49 @@ class PasswordResetOTP(models.Model):
 
     def __str__(self):
         return f"OTP {self.code} → {self.user.username} ({'✓' if self.used else '⏳'})"
+
+
+def normaliser_recherche(texte):
+    """Minuscules, sans accents ni ponctuation : « Lycée d'Émana » → « lycee d emana »."""
+    import re
+    import unicodedata
+
+    sans_accents = unicodedata.normalize("NFKD", texte or "").encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", " ", sans_accents.lower()).strip()
+
+
+class Ecole(models.Model):
+    """
+    Établissements du Cameroun proposés dans le champ « École » des
+    apprenants. Noms réels uniquement : importés d'OpenStreetMap (© les
+    contributeurs OpenStreetMap, licence ODbL) ou ajoutés par l'administration.
+    `Profile.ecole` garde le nom en texte : une école absente de la liste
+    reste saisissable librement.
+    """
+
+    CATEGORIES = [("secondaire", "Enseignement secondaire"), ("superieur", "Enseignement supérieur")]
+    STATUTS = [("public", "Public"), ("prive", "Privé"), ("", "Non précisé")]
+
+    nom = models.CharField(max_length=150)
+    categorie = models.CharField(max_length=12, choices=CATEGORIES, db_index=True)
+    statut = models.CharField(max_length=10, choices=STATUTS, blank=True, default="")
+    ville = models.CharField(max_length=80, blank=True, default="")
+    departement = models.CharField(max_length=80, blank=True, default="")
+    region = models.CharField(max_length=80, blank=True, default="")
+    source = models.CharField(max_length=20, default="admin", help_text="osm, officiel ou admin")
+    osm_id = models.CharField(max_length=20, blank=True, default="")
+    recherche = models.CharField(max_length=400, blank=True, default="", editable=False, db_index=True)
+    actif = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = "yeki_ecole"
+        ordering = ["nom"]
+        verbose_name = "École"
+        constraints = [models.UniqueConstraint(fields=["nom", "ville", "categorie"], name="unique_ecole_nom_ville")]
+
+    def save(self, *args, **kwargs):
+        self.recherche = normaliser_recherche(f"{self.nom} {self.ville} {self.departement} {self.region}")
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.nom} ({self.ville})" if self.ville else self.nom

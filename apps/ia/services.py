@@ -439,6 +439,10 @@ _NIVEAUX_GUIDE = {
     "5eme": "simple et imagé (collège)",
     "4eme": "accessible, avec des exemples (collège)",
     "3eme": "clair, avec des illustrations (collège)",
+    "sixieme": "très simple, avec des métaphores concrètes (cm1, primaire)",
+    "cinquieme": "simple et imagé (collège)",
+    "quatrieme": "accessible, avec des exemples (collège)",
+    "troisieme": "clair, avec des illustrations (collège)",
     "seconde": "structuré, mais pas trop technique (lycée)",
     "premiere": "rigoureux, adapté au lycée",
     "terminale": "précis, niveau bac (lycée)",
@@ -477,7 +481,7 @@ def _normaliser_niveau(niveau: str) -> str:
 
 
 def _guide_niveau(niveau: str) -> str:
-    """Consigne de niveau ; les séries (« Terminale C (Tle C) », « Première A1 »…)
+    """Consigne de niveau ; les séries (« Terminale C », « Première A1 »…)
     prennent celle de leur classe."""
     cle = _normaliser_niveau(niveau or "")
     if cle in _NIVEAUX_GUIDE:

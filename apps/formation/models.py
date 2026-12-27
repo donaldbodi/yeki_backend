@@ -204,6 +204,11 @@ class Departement(models.Model):
             self.date_debut_periode = maintenant
             self.date_fin_periode = self._fin_periode_classement(maintenant)
             self.save(update_fields=["date_debut_periode", "date_fin_periode"])
+            # Nouvelle période : seuls les points gagnés à partir de maintenant
+            # comptent — le classement en cours repart de zéro.
+            from apps.evaluation.services import ClassementService
+
+            ClassementService.mettre_a_jour_rangs_departement(self)
 
     def _fin_periode_classement(self, maintenant):
         """Fin du cycle en cours (ou du suivant, entre deux cycles)."""

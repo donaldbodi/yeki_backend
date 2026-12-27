@@ -66,3 +66,28 @@ def test_connexion_ignore_le_profil_en_attente_puis_propose_le_choix(
     )
     assert bascule.status_code == status.HTTP_200_OK
     assert bascule.data["role"] == "enseignant_principal"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "role", ["enseignant", "enseignant_principal", "enseignant_cadre", "enseignant_admin"]
+)
+def test_tous_les_roles_enseignants_creent_un_enseignant_secondaire(role):
+    """Coordonnateur (enseignant_admin), cadre, principal ou enseignant : le
+    nouveau compte naît toujours enseignant secondaire (« enseignant »)."""
+    from rest_framework.authtoken.models import Token
+    from rest_framework.test import APIClient
+
+    from apps.accounts.models import Profile
+
+    user = User.objects.create_user(username=f"{role}_x", email=f"{role}@yeki.test", password="Test1234!")
+    Profile.objects.create(user=user, user_type=role, is_active=True)
+    client = APIClient()
+    client.credentials(HTTP_AUTHORIZATION=f"Token {Token.objects.create(user=user).key}")
+
+    reponse = client.post(reverse("ajouter-profil-enseignant"), {"username": f"{role}_bis"}, format="json")
+
+    assert reponse.status_code == status.HTTP_201_CREATED
+    nouveau = User.objects.get(username=f"{role}_bis").profile
+    assert nouveau.user_type == "enseignant"
+    assert "enseignant secondaire" in reponse.data["detail"]

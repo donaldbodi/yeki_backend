@@ -10,7 +10,7 @@ from drf_spectacular.types import OpenApiTypes
 from apps.accounts.models import Profile
 from apps.core.schema_examples import ERREURS_COURANTES, ERREURS_ECRITURE
 from apps.formation.models import Departement
-from apps.evaluation.models import ClassementHistorique, RangApprenant
+from apps.evaluation.models import ClassementHistorique
 from apps.evaluation.services import ClassementService
 
 
@@ -58,15 +58,9 @@ class ClassementDepartementView(APIView):
 
         departement = get_object_or_404(Departement, pk=departement_id)
 
-        # Vérifier que l'utilisateur a accès à ce département
-        if profile.user_type == "apprenant":
-            if profile.cursus != departement.parcours.nom:
-                return Response({"detail": "Vous n'avez pas accès à ce classement."}, status=403)
-        elif profile.user_type == "enseignant_cadre":
-            if departement.cadre != profile:
-                return Response({"detail": "Ce département ne vous appartient pas."}, status=403)
-        elif profile.user_type not in ["admin", "enseignant_admin"]:
-            return Response({"detail": "Accès non autorisé."}, status=403)
+        erreur = _verifier_acces_classement(profile, departement)
+        if erreur is not None:
+            return erreur
 
         try:
             limit = min(int(request.query_params.get("limit", 100)), 200)
@@ -116,7 +110,7 @@ def _verifier_acces_classement(profile, departement):
     pour ne pas la retaper une 3e fois avec `ClassementPeriodesView`/
     `ClassementHistoriqueView` (P11.8, accès aux périodes archivées)."""
     if profile.user_type == "apprenant":
-        if profile.cursus != departement.parcours.nom:
+        if profile.departement_id != departement.id and profile.cursus != departement.parcours.nom:
             return Response({"detail": "Vous n'avez pas accès à ce classement."}, status=403)
     elif profile.user_type == "enseignant_cadre":
         if departement.cadre != profile:
@@ -281,41 +275,25 @@ class MonScoreGlobalView(APIView):
         if profile.user_type != "apprenant":
             return Response({"detail": "Réservé aux apprenants."}, status=403)
 
-        if not profile.cursus:
-            return Response({"detail": "Aucun cursus assigné."}, status=404)
-
-        # Récupérer le département principal du parcours de l'apprenant.
-        # `.first()` renvoie déjà None si aucun résultat : pas de
-        # try/except nécessaire (une vraie erreur DB doit remonter à
-        # EXCEPTION_HANDLER, pas être masquée en "aucun département").
-        parcours = Departement.objects.filter(
-            parcours__nom=profile.cursus, parcours__type_parcours="cursus"
-        ).first()
-
-        if not parcours:
+        departement = departement_de_l_apprenant(profile)
+        if not departement:
             return Response({"detail": "Aucun département trouvé pour votre cursus."}, status=404)
 
-        # Récupérer le rang
-        rang = RangApprenant.objects.filter(apprenant=request.user, departement=parcours).first()
-
-        # Scores par catégorie
-        scores_categorie = {}
-        if rang:
-            details = rang.details.all()
-            scores_categorie = {d.categorie: round(d.score, 1) for d in details}
+        # Calcul en direct (même source que la page du classement) : le
+        # score, le rang et le détail ne peuvent pas diverger.
+        classement = ClassementService.calculer_classement_departement(departement)
+        moi = next((c for c in classement if c["apprenant_id"] == request.user.id), None)
 
         return Response(
             {
-                "score": round(rang.score, 1) if rang else 0,
-                "rang": rang.rang if rang else None,
-                "total_apprenants": RangApprenant.objects.filter(
-                    departement=parcours, rang__isnull=False
-                ).count(),
-                "progression": round(rang.progression_semaine, 1) if rang else 0,
-                "scores_categorie": scores_categorie,
+                "score": round(moi["score"], 1) if moi else 0,
+                "rang": moi["rang"] if moi else None,
+                "total_apprenants": len(classement),
+                "progression": moi["progression"] if moi else 0,
+                "scores_categorie": {k: round(v, 1) for k, v in moi["detail"].items()} if moi else {},
                 "departement": {
-                    "id": parcours.id,
-                    "nom": parcours.nom,
+                    "id": departement.id,
+                    "nom": departement.nom,
                 },
             }
         )
@@ -394,3 +372,14 @@ class CoefficientDevoirMinimumView(APIView):
 
         parametre = ParametreClassement.objects.filter(source="etoile_3").first()
         return Response({"coefficient_min": parametre.poids if parametre else 0.1})
+
+
+def departement_de_l_apprenant(profile):
+    """Département de l'apprenant (`Profile.departement`, choisi à
+    l'inscription) ; à défaut, premier département « cursus » de son
+    parcours (anciens comptes)."""
+    if profile.departement_id:
+        return profile.departement
+    if not profile.cursus:
+        return None
+    return Departement.objects.filter(parcours__nom=profile.cursus, parcours__type_parcours="cursus").first()

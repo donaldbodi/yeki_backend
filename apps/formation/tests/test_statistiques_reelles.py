@@ -83,10 +83,11 @@ def test_niveaux_series_et_niveaux_vagues_desactives():
     from apps.ia.services import _guide_niveau
 
     noms = niveaux_reference()
-    for nom in ("Seconde C (2nde C)", "Première ABI (1ère ABI)", "Terminale AC (Tle AC)", "6ème"):
+    for nom in ("Seconde C", "Première ABI", "Terminale AC", "Sixième"):
         assert nom in noms
     assert "Terminale" not in noms and "1ère" not in noms
-    assert noms.index("Seconde A (2nde A)") < noms.index("Première A1 (1ère A1)") < noms.index("Terminale A1 (Tle A1)")
-    assert noms.index("Terminale AC (Tle AC)") < noms.index("Form 1")
-    assert Niveau.objects.filter(nom__contains="(Tle ").count() == 11
-    assert _guide_niveau("Terminale C (Tle C)") == _guide_niveau("Terminale")
+    assert noms.index("Seconde A") < noms.index("Première A1") < noms.index("Terminale A1")
+    assert noms.index("Terminale AC") < noms.index("Form 1")
+    assert Niveau.objects.filter(nom__startswith="Terminale ", section="francophone_general").count() == 11
+    assert not Niveau.objects.filter(nom__contains="(Tle ").exists()
+    assert _guide_niveau("Terminale C") == _guide_niveau("Terminale")

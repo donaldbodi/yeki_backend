@@ -71,5 +71,12 @@ def test_classement_historique_sans_periode_debut_rejete(client_apprenant, user_
 
 @pytest.mark.django_db
 def test_apprenant_dun_autre_cursus_refuse(client_apprenant, departement):
-    reponse = client_apprenant.get(f"/api/classement/departement/{departement.id}/periodes/")
+    from apps.formation.models import Departement, Parcours
+
+    autre = Departement.objects.create(
+        nom="Autre département", parcours=Parcours.objects.create(nom="Autre cursus", type_parcours="cursus")
+    )
+    reponse = client_apprenant.get(f"/api/classement/departement/{autre.id}/periodes/")
     assert reponse.status_code == 403
+    # Son propre département (Profile.departement) lui est ouvert.
+    assert client_apprenant.get(f"/api/classement/departement/{departement.id}/periodes/").status_code == 200

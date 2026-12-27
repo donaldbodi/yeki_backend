@@ -34,6 +34,7 @@ from apps.evaluation.models import (
     EvaluationExercice,
 )
 from apps.evaluation.services import ClassementService
+from apps.evaluation.signals import route_classement
 from apps.evaluation.serializers import (
     ExerciceSerializer,
     ExerciceCreateSerializer,
@@ -390,6 +391,7 @@ def _verifier_gain_de_rang(user, exercice):
             ),
             objet_type="Departement",
             objet_id=exercice.cours.departement_id,
+            action_route=route_classement(exercice.cours.departement),
         )
     return gain
 
@@ -533,7 +535,6 @@ class VerifierProgressionRangView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        from apps.formation.models import Departement
         from apps.evaluation.models import RangApprenant
 
         try:
@@ -544,16 +545,9 @@ class VerifierProgressionRangView(APIView):
         if profile.user_type != "apprenant":
             return Response({"detail": "Réservé aux apprenants."}, status=403)
 
-        if not profile.cursus:
-            return Response({"detail": "Aucun cursus assigné."}, status=404)
+        from apps.evaluation.views.classement import departement_de_l_apprenant
 
-        # Récupérer le département principal. `.first()` renvoie déjà None
-        # si aucun résultat : pas de try/except nécessaire (une vraie erreur
-        # DB doit remonter à EXCEPTION_HANDLER, pas être masquée en "aucun
-        # département").
-        parcours = Departement.objects.filter(
-            parcours__nom=profile.cursus, parcours__type_parcours="cursus"
-        ).first()
+        parcours = departement_de_l_apprenant(profile)
 
         if not parcours:
             return Response({"detail": "Aucun département trouvé pour votre cursus."}, status=404)
@@ -566,11 +560,9 @@ class VerifierProgressionRangView(APIView):
         if not rang_actuel:
             return Response({"detail": "Aucun rang calculé pour vous."}, status=404)
 
-        # Vérifier la progression (comparer avec le dernier calcul)
-        # Pour simplifier, on compare avec la dernière valeur de progression
+        # Progression = part du score gagnée ces 7 derniers jours (calculée
+        # à chaque recalcul du classement, voir ClassementService).
         progression = rang_actuel.progression_semaine
-
-        # Simuler un gain de rang (à adapter selon votre logique)
         rang_ameliore = progression > 0
 
         return Response(
