@@ -130,6 +130,8 @@ DOCUMENTS_LEGAUX = {
     ),
 }
 DATE_DOCUMENTS_LEGAUX = "23 décembre 2026"
+# Date propre à chaque document quand il est modifié seul.
+DATES_DOCUMENTS_LEGAUX = {"conditions": "27 décembre 2026"}
 
 
 def document_legal(request, page):
@@ -138,7 +140,7 @@ def document_legal(request, page):
         "page": page,
         "titre": titre,
         "description": description,
-        "date_vigueur": DATE_DOCUMENTS_LEGAUX,
+        "date_vigueur": DATES_DOCUMENTS_LEGAUX.get(page, DATE_DOCUMENTS_LEGAUX),
         "url_site": URL_SITE,
     }
     return render(request, f"legal/{page}.html", contexte)
