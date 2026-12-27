@@ -191,6 +191,7 @@ class CoursSerializer(serializers.ModelSerializer):
             "id",
             "titre",
             "niveau",
+            "sous_niveau",
             "matiere",
             # UI / Présentation
             "description_brief",
@@ -230,8 +231,10 @@ class CoursCreateSerializer(serializers.ModelSerializer):
             "icon_name",
             "departement",
             "enseignant_principal",
+            "sous_niveau",
         ]
         extra_kwargs = {
+            "sous_niveau": {"required": False, "allow_blank": True},
             "titre": {"required": True},
             "niveau": {"required": True},
             "matiere": {"required": False, "allow_blank": True},
@@ -265,6 +268,9 @@ class CoursCreateSerializer(serializers.ModelSerializer):
         color = attrs.get("color_code", "#008080")
         if color and not color.startswith("#"):
             attrs["color_code"] = f"#{color}"
+        from apps.formation.services import valider_sous_niveau_cours
+
+        attrs["sous_niveau"] = valider_sous_niveau_cours(attrs.get("departement"), attrs.get("sous_niveau"))
         return attrs
 
     def create(self, validated_data):
@@ -355,6 +361,7 @@ class DepartementSerializer(CyclesDepartementMixin, serializers.ModelSerializer)
             "cours",
             "niveaux_accessibles",
             "niveaux_cibles",
+            "sous_niveaux",
             "description",
             "image",
             "couleur",
@@ -815,6 +822,11 @@ class LeconLightSerializer(serializers.ModelSerializer):
     fichier_pdf = serializers.SerializerMethodField()
     video = serializers.SerializerMethodField()
     video_verrouille = serializers.SerializerMethodField()
+    # « J'aime » et favoris (contexte rempli par `reactions_lecons`).
+    nb_likes = serializers.SerializerMethodField()
+    aime = serializers.SerializerMethodField()
+    nb_favoris = serializers.SerializerMethodField()
+    en_favori = serializers.SerializerMethodField()
 
     class Meta:
         model = Lecon
@@ -825,7 +837,23 @@ class LeconLightSerializer(serializers.ModelSerializer):
             "fichier_pdf",
             "video",
             "video_verrouille",
+            "nb_likes",
+            "aime",
+            "nb_favoris",
+            "en_favori",
         ]
+
+    def get_nb_likes(self, obj):
+        return self.context.get("nb_likes", {}).get(obj.id, 0)
+
+    def get_aime(self, obj):
+        return obj.id in self.context.get("mes_likes", set())
+
+    def get_nb_favoris(self, obj):
+        return self.context.get("nb_favoris", {}).get(obj.id, 0)
+
+    def get_en_favori(self, obj):
+        return obj.id in self.context.get("mes_favoris", set())
 
     def get_fichier_pdf(self, obj):
         if obj.fichier_pdf:

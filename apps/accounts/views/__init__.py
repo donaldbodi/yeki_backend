@@ -35,5 +35,6 @@ from apps.accounts.views.dashboards import (  # noqa: F401
 from apps.accounts.views.comptes import (  # noqa: F401
     ComptesLiesView,
     ChangerCompteView,
+    AjouterProfilEnseignantView,
     ChangerNiveauView,
 )

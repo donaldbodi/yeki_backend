@@ -36,9 +36,26 @@ from apps.formation.statistiques import (
 )
 from apps.formation.models import Parcours, Departement, Cours, DemandeAccesFormation
 from apps.formation.serializers import DepartementSerializer, DepartementUpdateSerializer
-from apps.formation.services import _progression_cours, _serialise_departement_detail, cours_pour_apprenant
+from apps.formation.services import (
+    _progression_cours,
+    _serialise_departement_detail,
+    cours_pour_apprenant,
+    nettoyer_sous_niveaux,
+    sous_niveau_choisi,
+    sous_niveaux_de,
+)
 
 MESSAGE_UN_SEUL_TYPE = "Une formation est soit métier, soit classique : choisissez un seul type."
+
+
+def _liste_brute(valeur):
+    """Liste reçue en JSON, en texte JSON (formulaire multipart) ou en texte."""
+    if isinstance(valeur, str) and valeur.strip().startswith("["):
+        try:
+            return json.loads(valeur)
+        except json.JSONDecodeError:
+            return []
+    return valeur
 
 
 def _vrai(v) -> bool:
@@ -195,6 +212,9 @@ class CreerDepartementView(APIView):
             "est_prepa_concours": est_prepa_concours,
             "est_formation_metier": est_formation_metier,
             "est_formation_classique": est_formation_classique,
+            "sous_niveaux": (
+                nettoyer_sous_niveaux(_liste_brute(request.data.get("sous_niveaux"))) if type_parc == "formation" else []
+            ),
         }
 
         # ✅ Ajout du champ niveau_formation pour les formations métier
@@ -358,6 +378,12 @@ class AdminUpdateDepartementView(APIView):
 
         serializer.is_valid(raise_exception=True)
         updated = serializer.save()
+        if "sous_niveaux" in request.data:
+            est_formation = updated.est_formation_metier or updated.est_formation_classique
+            updated.sous_niveaux = (
+                nettoyer_sous_niveaux(_liste_brute(request.data.get("sous_niveaux"))) if est_formation else []
+            )
+            updated.save(update_fields=["sous_niveaux"])
         enregistrer_activite(
             user=request.user,
             action="department_modified",
@@ -640,6 +666,7 @@ class EnseignantCadreDepartementDetailView(APIView):
                     "id": c.id,
                     "titre": c.titre,
                     "niveau": c.niveau,
+                    "sous_niveau": c.sous_niveau or "",
                     "description_brief": c.description_brief,
                     "color_code": c.color_code,
                     "icon_name": c.icon_name,
@@ -665,6 +692,7 @@ class EnseignantCadreDepartementDetailView(APIView):
                 "prix_annuel": departement.prix_annuel,
                 "type_departement": departement.type_departement,
                 "cours": cours_data,
+                "sous_niveaux": sous_niveaux_de(departement),
                 "nb_cours": stats_d["nb_cours"],
                 "nb_apprenants": stats_d["nb_apprenants"],
                 "nb_inscrits": stats_d["nb_inscrits"],
@@ -1076,3 +1104,39 @@ class ApprenantDepartementDetailView(APIView):
                 dept, prog_map=prog_map, include_cours=True, user=request.user, cours_qs=cours_qs
             )
         )
+
+
+class ChoisirSousNiveauView(APIView):
+    """POST /api/apprenant/departement/<departement_id>/sous-niveau/  {sous_niveau}"""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        summary="Choisir mon sous-niveau dans une formation",
+        description=(
+            "Formation à sous-niveaux : l'apprenant choisit le sien (modifiable) ; "
+            "il voit ensuite les cours de ce sous-niveau et les cours communs."
+        ),
+        tags=["formation"],
+        request=OpenApiTypes.OBJECT,
+        responses={200: OpenApiTypes.OBJECT},
+        examples=[*ERREURS_ECRITURE],
+    )
+    def post(self, request, departement_id):
+        from apps.formation.models import ChoixSousNiveau
+
+        profile = _get_profile(request.user)
+        if not profile or profile.user_type != "apprenant":
+            return Response({"detail": "Réservé aux apprenants."}, status=403)
+        dept = get_object_or_404(Departement, pk=departement_id)
+        liste = sous_niveaux_de(dept)
+        if not liste:
+            return Response({"detail": "Cette formation n'a pas de sous-niveaux."}, status=400)
+        texte = " ".join(str(request.data.get("sous_niveau") or "").split()).lower()
+        choix = next((s for s in liste if s.lower() == texte), None)
+        if choix is None:
+            return Response({"detail": "Choisissez un sous-niveau de la liste."}, status=400)
+        ChoixSousNiveau.objects.update_or_create(
+            apprenant=request.user, departement=dept, defaults={"sous_niveau": choix}
+        )
+        return Response({"mon_sous_niveau": choix, "sous_niveaux": liste})

@@ -113,5 +113,6 @@ def resume_compte(user, actuel=None) -> dict:
         "parcours": (profil.cursus if profil else "") or "",
         "departement": departement.nom if departement else "",
         "role": (profil.user_type if profil else "") or "",
+        "en_attente": bool(profil) and not profil.is_active,
         "actuel": actuel is not None and user.pk == actuel.pk,
     }

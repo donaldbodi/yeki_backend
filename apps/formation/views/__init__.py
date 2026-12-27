@@ -21,6 +21,8 @@ from apps.formation.views.cours import (  # noqa: F401
     LeconLikeView,
     ChangerEnseignantPrincipalView,
     ModifierCoursParCadreView,
+    LeconFavoriView,
+    CoursFavoriView,
     SupprimerCoursParCadreView,
     CoursParDepartementView,
 )
@@ -31,6 +33,7 @@ from apps.formation.views.departements import (  # noqa: F401
     VerifierAccesDepartementView,
     ChangerCadreDepartementView,
     EnseignantCadreDepartementDetailView,
+    ChoisirSousNiveauView,
     EnseignantCadreDepartementUpdateView,
     departements_par_parcours,
     DemandeAccesFormationView,

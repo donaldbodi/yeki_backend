@@ -340,6 +340,11 @@ class Departement(models.Model):
         help_text="Liste des niveaux séparés par des virgules (ex: 'Terminale,Licence 1,Licence 2')",
     )
 
+    # Formations (classique ou métier) : sous-niveaux propres à CE département
+    # (ex. « Groupe A », « Option réseaux »). Non vide : chaque cours en porte
+    # un, et l'apprenant choisit le sien avant de voir les cours.
+    sous_niveaux = models.JSONField(default=list, blank=True)
+
     prix_presentiel = models.PositiveIntegerField(
         default=0,
         help_text="Prix en présentiel (supplément) en FCFA. Le prix total = prix (en ligne) + prix_presentiel",
@@ -602,6 +607,10 @@ class Cours(models.Model):
     nb_devoirs = models.PositiveIntegerField(default=0)
     nb_lecons = models.PositiveIntegerField(default=0)
 
+    # Sous-niveau du département (`Departement.sous_niveaux`) ; vide = cours
+    # commun à tous les sous-niveaux.
+    sous_niveau = models.CharField(max_length=120, blank=True, default="")
+
     niveau_professionnel = models.CharField(
         max_length=20,
         choices=[
@@ -854,3 +863,47 @@ class CertificatFormation(models.Model):
 
     def __str__(self):
         return f"{self.numero} — {self.nom_affiche}"
+
+
+class ChoixSousNiveau(models.Model):
+    """Sous-niveau choisi par un apprenant dans un département de formation."""
+
+    apprenant = models.ForeignKey(User, on_delete=models.CASCADE, related_name="choix_sous_niveaux")
+    departement = models.ForeignKey(Departement, on_delete=models.CASCADE, related_name="choix_sous_niveaux")
+    sous_niveau = models.CharField(max_length=120)
+    modifie_le = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "yeki_choix_sous_niveau"
+        constraints = [
+            models.UniqueConstraint(fields=["apprenant", "departement"], name="unique_choix_sous_niveau")
+        ]
+
+    def __str__(self):
+        return f"{self.apprenant} — {self.departement} : {self.sous_niveau}"
+
+
+class CoursFavori(models.Model):
+    """Cours mis en favori par un utilisateur."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="cours_favoris")
+    cours = models.ForeignKey(Cours, on_delete=models.CASCADE, related_name="favoris")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "yeki_cours_favori"
+        ordering = ["-created_at"]
+        constraints = [models.UniqueConstraint(fields=["user", "cours"], name="unique_cours_favori")]
+
+
+class LeconFavori(models.Model):
+    """Leçon mise en favori par un utilisateur."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="lecon_favoris")
+    lecon = models.ForeignKey(Lecon, on_delete=models.CASCADE, related_name="favoris")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "yeki_lecon_favori"
+        ordering = ["-created_at"]
+        constraints = [models.UniqueConstraint(fields=["user", "lecon"], name="unique_lecon_favori")]

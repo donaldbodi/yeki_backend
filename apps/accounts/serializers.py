@@ -252,6 +252,11 @@ class LoginSerializer(serializers.Serializer):
             candidats = [
                 u for u in _comptes_par_identifiant(identifier) if u.is_active and u.check_password(password)
             ]
+            # Un profil enseignant encore en attente n'est proposé que s'il est
+            # le seul : sinon la connexion choisit parmi les profils actifs.
+            actifs = [u for u in candidats if getattr(u, "profile", None) and u.profile.is_active]
+            if actifs and compte_id is None:
+                candidats = actifs
             if compte_id is not None:
                 user = next((u for u in candidats if u.pk == compte_id), None)
             elif len(candidats) == 1:

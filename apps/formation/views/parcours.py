@@ -22,7 +22,7 @@ from apps.core.schema_examples import (
     PARAMS_PAGINATION,
 )
 from apps.formation.models import Parcours, Departement, Cours, DepartementSuivi
-from apps.formation.services import cours_pour_apprenant
+from apps.formation.services import cours_pour_apprenant, sous_niveau_choisi, sous_niveaux_de
 from apps.formation.serializers import ParcoursSerializer
 
 
@@ -360,6 +360,7 @@ def serialiser_departement_apprenant(dept, profile, request):
             "id": cours.id,
             "titre": cours.titre,
             "niveau": cours.niveau,
+            "sous_niveau": cours.sous_niveau or "",
             "description_brief": cours.description_brief or "",
             "color_code": cours.color_code,
             "icon_name": cours.icon_name,
@@ -463,6 +464,8 @@ class ApprenantConcoursFormationsView(PaginatedListMixin, APIView):
             "nb_cours": len(cours_data),
             "niveaux_accessibles": dept.get_niveaux_accessibles_list(),
             "acces_restreint": dept.acces_restreint,
+            "sous_niveaux": sous_niveaux_de(dept),
+            "mon_sous_niveau": sous_niveau_choisi(request.user, dept) if sous_niveaux_de(dept) else None,
             "type_parcours": type_parcours,
             "parcours_nom": dept.parcours.nom if dept.parcours else "",
         }

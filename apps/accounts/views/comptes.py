@@ -199,3 +199,81 @@ class ChangerNiveauView(APIView):
             },
             status=status.HTTP_201_CREATED,
         )
+
+
+ROLES_ENSEIGNANTS = ("enseignant", "enseignant_principal", "enseignant_cadre", "enseignant_admin")
+
+
+class AjouterProfilEnseignantView(APIView):
+    """POST /api/auth/comptes/ajouter-profil-enseignant/  {username}
+
+    Un enseignant qui a besoin d'un second profil (par exemple cadre d'un
+    département et enseignant principal ailleurs) crée un compte lié : même
+    e-mail, téléphone et mot de passe, nouveau nom d'utilisateur. Le nouveau
+    profil est en attente de validation, comme toute inscription enseignant ;
+    l'administration lui attribue ensuite son rôle. On passe d'un profil à
+    l'autre sans ressaisir le mot de passe (« Changer de profil »)."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        summary="Ajouter un profil enseignant (compte lié)",
+        description="Crée un compte enseignant lié, en attente de validation.",
+        tags=["accounts"],
+        request=OpenApiTypes.OBJECT,
+        responses={201: OpenApiTypes.OBJECT},
+    )
+    def post(self, request):
+        ancien = request.user
+        ancien_profil = getattr(ancien, "profile", None)
+        if ancien_profil is None or ancien_profil.user_type not in ROLES_ENSEIGNANTS:
+            return Response({"detail": "Réservé aux enseignants."}, status=403)
+        username = " ".join(str(request.data.get("username") or "").split())
+        if not username:
+            return Response({"detail": "Le nom d'utilisateur est obligatoire."}, status=400)
+        if " " in username or len(username) > 150:
+            return Response({"detail": "Nom d'utilisateur invalide (sans espace)."}, status=400)
+        if User.objects.filter(username__iexact=username).exists():
+            return Response({"detail": "Ce nom d'utilisateur est déjà pris."}, status=400)
+        en_attente = [
+            u
+            for u in comptes_du_groupe(ancien)
+            if getattr(u, "profile", None) and not u.profile.is_active
+        ]
+        if en_attente:
+            return Response(
+                {"detail": "Un profil est déjà en attente de validation : patientez avant d'en créer un autre."},
+                status=400,
+            )
+
+        with transaction.atomic():
+            groupe = groupe_de(ancien)
+            nouveau = User.objects.create(
+                username=username,
+                email=ancien.email,
+                first_name=ancien.first_name,
+                last_name=ancien.last_name,
+                password=ancien.password,  # hash recopié : même mot de passe
+            )
+            Profile.objects.create(
+                user=nouveau,
+                user_type="enseignant",
+                is_active=False,
+                groupe_comptes=groupe,
+                phone=ancien_profil.phone,
+                date_naissance=ancien_profil.date_naissance,
+                ville=ancien_profil.ville,
+                bio=ancien_profil.bio,
+                avatar=ancien_profil.avatar.name if ancien_profil.avatar else "",
+            )
+
+        return Response(
+            {
+                "detail": (
+                    "Votre nouveau profil est créé et attend la validation de l'administration. "
+                    "Vous pourrez ensuite y passer depuis « Changer de profil »."
+                ),
+                "compte": resume_compte(nouveau),
+            },
+            status=status.HTTP_201_CREATED,
+        )

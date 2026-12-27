@@ -380,6 +380,7 @@ class EnseignantAdminDashboardView(APIView):
                 "prix_cycle": dept.prix_cycle,
                 "prix_presentiel_cycle": dept.prix_presentiel_cycle,
                 "niveaux_accessibles": dept.get_niveaux_accessibles_list(),
+                "sous_niveaux": list(dept.sous_niveaux or []),
                 "periode": dept.periode,
                 "cycle_date_debut": dept.cycle_date_debut,
                 "cycle_duree_mois": dept.cycle_duree_mois,

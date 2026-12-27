@@ -2,7 +2,7 @@ from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 
-from rest_framework import status, generics
+from rest_framework import serializers, status, generics
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -31,6 +31,8 @@ from apps.formation.models import (
     Module,
     Lecon,
     LeconLike,
+    LeconFavori,
+    CoursFavori,
     ProgressionLecon,
     COURSE_COLOR_PALETTE,
 )
@@ -46,6 +48,8 @@ from apps.formation.serializers import (
 )
 from apps.formation.services import (
     MESSAGE_AUTRE_NIVEAU,
+    MESSAGE_SOUS_NIVEAU_COURS,
+    valider_sous_niveau_cours,
     _progression_cours,
     cours_du_niveau_de,
     niveaux_distincts,
@@ -509,7 +513,9 @@ class ModuleListByCoursView(PaginatedListMixin, APIView):
         modules = Module.objects.filter(cours=cours).prefetch_related("lecons").order_by("ordre")
 
         page = self.paginate_queryset(modules)
-        serializer = ModuleAvecLeconsSerializer(page, many=True, context={"request": request})
+        serializer = ModuleAvecLeconsSerializer(
+            page, many=True, context={"request": request, **reactions_lecons(request.user, cours)}
+        )
         return self.get_paginated_response(serializer.data)
 
 
@@ -1182,6 +1188,20 @@ class ChangerEnseignantPrincipalView(APIView):
 class ModifierCoursParCadreView(APIView):
     permission_classes = [IsAuthenticated]
 
+    def get(self, request, cours_id):
+        """Détail d'un cours (en-tête de la page du cours) : enseignant
+        principal, niveau, couleur, et l'état « favori » de l'utilisateur."""
+        cours = get_object_or_404(
+            Cours.objects.select_related("departement", "enseignant_principal__user"), pk=cours_id
+        )
+        if not cours_du_niveau_de(request.user, cours):
+            return Response({"detail": MESSAGE_AUTRE_NIVEAU}, status=403)
+        data = CoursSerializer(cours, context={"request": request}).data
+        data.pop("lecons", None)
+        data["nb_favoris"] = CoursFavori.objects.filter(cours=cours).count()
+        data["en_favori"] = CoursFavori.objects.filter(cours=cours, user=request.user).exists()
+        return Response(data)
+
     @transaction.atomic
     def patch(self, request, cours_id):
         # ── Récupérer le profil ──────────────────────────────────
@@ -1228,6 +1248,13 @@ class ModifierCoursParCadreView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             cours.niveau = niveau
+
+        # ── Sous-niveau (formations qui en ont) ────────────────────
+        if "sous_niveau" in data:
+            try:
+                cours.sous_niveau = valider_sous_niveau_cours(cours.departement, data["sous_niveau"])
+            except serializers.ValidationError as e:
+                return Response({"detail": MESSAGE_SOUS_NIVEAU_COURS, **e.detail}, status=400)
 
         # ── Description courte ───────────────────────────────────
         if "description_brief" in data:
@@ -1276,6 +1303,7 @@ class ModifierCoursParCadreView(APIView):
                 "id": cours.id,
                 "titre": cours.titre,
                 "niveau": cours.niveau,
+                "sous_niveau": cours.sous_niveau,
                 "description_brief": cours.description_brief,
                 "color_code": cours.color_code,
                 "icon_name": cours.icon_name,
@@ -1438,3 +1466,81 @@ class SupprimerCoursParCadreView(APIView):
             {"detail": f"Le cours « {titre} » a été supprimé définitivement.", **bilan},
             status=status.HTTP_200_OK,
         )
+
+
+def reactions_lecons(user, cours) -> dict:
+    """« J'aime » et favoris des leçons d'un cours, comptés en 4 requêtes
+    (contexte de `LeconLightSerializer`)."""
+    from django.db.models import Count
+
+    lecons = Lecon.objects.filter(cours=cours)
+    nb_likes = dict(
+        LeconLike.objects.filter(lecon__in=lecons).values_list("lecon").annotate(n=Count("id"))
+    )
+    nb_favoris = dict(
+        LeconFavori.objects.filter(lecon__in=lecons).values_list("lecon").annotate(n=Count("id"))
+    )
+    connecte = getattr(user, "is_authenticated", False)
+    return {
+        "nb_likes": nb_likes,
+        "nb_favoris": nb_favoris,
+        "mes_likes": (
+            set(LeconLike.objects.filter(lecon__in=lecons, user=user).values_list("lecon_id", flat=True))
+            if connecte
+            else set()
+        ),
+        "mes_favoris": (
+            set(LeconFavori.objects.filter(lecon__in=lecons, user=user).values_list("lecon_id", flat=True))
+            if connecte
+            else set()
+        ),
+    }
+
+
+class _BasculeFavori(APIView):
+    """POST : ajoute l'objet aux favoris de l'utilisateur, ou l'en retire."""
+
+    permission_classes = [IsAuthenticated]
+    modele_objet = None
+    modele_favori = None
+    champ = ""
+
+    @extend_schema(
+        summary="Ajouter aux favoris / retirer des favoris",
+        description="Bascule l'état favori ; renvoie `en_favori` et `nb_favoris`.",
+        tags=["formation"],
+        request=None,
+        responses={200: OpenApiTypes.OBJECT},
+        examples=[*ERREURS_COURANTES],
+    )
+    def post(self, request, objet_id):
+        objet = get_object_or_404(self.modele_objet, pk=objet_id)
+        cours = objet if isinstance(objet, Cours) else objet.cours
+        if not cours_du_niveau_de(request.user, cours):
+            return Response({"detail": MESSAGE_AUTRE_NIVEAU}, status=403)
+        filtre = {"user": request.user, self.champ: objet}
+        existant = self.modele_favori.objects.filter(**filtre)
+        if existant.exists():
+            existant.delete()
+            en_favori = False
+        else:
+            self.modele_favori.objects.get_or_create(**filtre)
+            en_favori = True
+        nb = self.modele_favori.objects.filter(**{self.champ: objet}).count()
+        return Response({"en_favori": en_favori, "nb_favoris": nb})
+
+
+class CoursFavoriView(_BasculeFavori):
+    """POST /api/cours/<objet_id>/favori/"""
+
+    modele_objet = Cours
+    modele_favori = CoursFavori
+    champ = "cours"
+
+
+class LeconFavoriView(_BasculeFavori):
+    """POST /api/apprenant/lecon/<objet_id>/favori/"""
+
+    modele_objet = Lecon
+    modele_favori = LeconFavori
+    champ = "lecon"

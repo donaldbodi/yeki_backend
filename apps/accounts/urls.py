@@ -10,6 +10,7 @@ from apps.accounts.views import (
     ResetPasswordView,
     ComptesLiesView,
     ChangerCompteView,
+    AjouterProfilEnseignantView,
     ChangerNiveauView,
     ProfilMeView,
     ProfilUpdateView,
@@ -41,6 +42,11 @@ urlpatterns = [
     path("auth/reset-password/", ResetPasswordView.as_view(), name="reset-password"),
     path("auth/comptes/", ComptesLiesView.as_view(), name="comptes-lies"),
     path("auth/comptes/changer/", ChangerCompteView.as_view(), name="changer-compte"),
+    path(
+        "auth/comptes/ajouter-profil-enseignant/",
+        AjouterProfilEnseignantView.as_view(),
+        name="ajouter-profil-enseignant",
+    ),
     path("auth/changer-niveau/", ChangerNiveauView.as_view(), name="changer-niveau"),
     # ── PROFIL ────────────────────────────────────────────────────
     path("profil/me/", ProfilMeView.as_view(), name="profil-me"),

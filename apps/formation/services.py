@@ -1,4 +1,5 @@
 
+from django.db.models import Q
 from apps.core.models import ParametreSysteme
 from apps.formation.models import Lecon, Cours, Niveau, ProgressionLecon
 
@@ -97,6 +98,8 @@ def _serialise_cours(c, prog_map):
         "icon": c.icon_name or "school",
         "color": c.color_code or "#2884A0",
         "progression": prog_map.get(c.id, 0.0),
+        "sous_niveau": c.sous_niveau or "",
+        "niveau": c.niveau,
         # Infos département (= concours/formation)
         "departement_id": dept.id,
         "departement_nom": dept.nom,
@@ -185,6 +188,9 @@ def _serialise_departement_detail(dept, prog_map=None, include_cours=False, user
         base["est_formation_metier"] = False
         base["est_formation_classique"] = False
 
+    base["sous_niveaux"] = sous_niveaux_de(dept)
+    base["mon_sous_niveau"] = sous_niveau_choisi(user, dept) if base["sous_niveaux"] else None
+
     if include_cours:
         if cours_qs is None:
             cours_qs = Cours.objects.filter(departement=dept)
@@ -201,6 +207,75 @@ def _serialise_departement_detail(dept, prog_map=None, include_cours=False, user
     return base
 
 
+# ── Sous-niveaux des formations ─────────────────────────────────────────
+
+MESSAGE_SOUS_NIVEAU_REQUIS = "Choisissez d'abord votre sous-niveau dans cette formation."
+
+
+def sous_niveaux_de(dept) -> list:
+    """Sous-niveaux d'un département de formation (liste vide sinon)."""
+    if not (dept.est_formation_metier or dept.est_formation_classique):
+        return []
+    return [s for s in (dept.sous_niveaux or []) if isinstance(s, str) and s.strip()]
+
+
+def nettoyer_sous_niveaux(valeur) -> list:
+    """Liste saisie par le coordonnateur : textes nettoyés, sans doublon."""
+    if isinstance(valeur, str):
+        valeur = [v for v in valeur.split("\n")]
+    if not isinstance(valeur, (list, tuple)):
+        return []
+    vus, resultat = set(), []
+    for brut in valeur:
+        texte = " ".join(str(brut or "").split())[:120]
+        if texte and texte.lower() not in vus:
+            vus.add(texte.lower())
+            resultat.append(texte)
+    return resultat[:30]
+
+
+def sous_niveau_choisi(user, dept):
+    """Sous-niveau choisi par l'apprenant dans `dept` (None : pas encore)."""
+    from apps.formation.models import ChoixSousNiveau
+
+    if user is None or not getattr(user, "is_authenticated", False):
+        return None
+    choix = ChoixSousNiveau.objects.filter(apprenant=user, departement=dept).first()
+    if choix is None:
+        return None
+    # Sous-niveau retiré depuis par le coordonnateur : choix à refaire.
+    valides = {s.lower(): s for s in sous_niveaux_de(dept)}
+    return valides.get(choix.sous_niveau.strip().lower())
+
+
+def filtrer_par_sous_niveau(qs, dept, profile):
+    """Apprenant d'une formation à sous-niveaux : les cours de son
+    sous-niveau et les cours communs (sans sous-niveau) ; rien tant qu'il
+    n'a pas choisi."""
+    if not sous_niveaux_de(dept):
+        return qs
+    if profile is None or profile.user_type != "apprenant":
+        return qs
+    choix = sous_niveau_choisi(profile.user, dept)
+    if choix is None:
+        return qs.none()
+    return qs.filter(Q(sous_niveau__iexact=choix) | Q(sous_niveau=""))
+
+
+def cours_du_sous_niveau_de(user, cours) -> bool:
+    """Apprenant (déjà vérifié par l'appelant) d'une formation à
+    sous-niveaux : il doit avoir choisi le sien, et le cours doit en être
+    (ou être commun)."""
+    dept = cours.departement
+    if not sous_niveaux_de(dept):
+        return True
+    choix = sous_niveau_choisi(user, dept)
+    if choix is None:
+        return False
+    propre = (cours.sous_niveau or "").strip().lower()
+    return not propre or propre == choix.lower()
+
+
 def cours_pour_apprenant(dept, profile):
     """
     Cours d'un département tels qu'un apprenant doit les voir, selon le
@@ -212,7 +287,7 @@ def cours_pour_apprenant(dept, profile):
       apprenant de Seconde ne voit jamais les cours de Terminale).
     Sans niveau renseigné (anciens comptes), tous les cours.
     """
-    qs = Cours.objects.filter(departement=dept)
+    qs = filtrer_par_sous_niveau(Cours.objects.filter(departement=dept), dept, profile)
     if dept.est_formation_metier and not dept.est_formation_classique:
         return qs
     niveau = ((profile.niveau if profile else "") or "").strip()
@@ -237,7 +312,27 @@ def cours_du_niveau_de(user, cours) -> bool:
     if profile is None or profile.user_type != "apprenant":
         return True
     dept = cours.departement
+    if not cours_du_sous_niveau_de(user, cours):
+        return False
     if dept.est_formation_metier and not dept.est_formation_classique:
         return True
     niveau = (profile.niveau or "").strip().lower()
     return not niveau or (cours.niveau or "").strip().lower() == niveau
+
+
+MESSAGE_SOUS_NIVEAU_COURS = "Choisissez le sous-niveau du cours parmi ceux de la formation."
+
+
+def valider_sous_niveau_cours(dept, valeur) -> str:
+    """Sous-niveau d'un cours créé ou modifié : obligatoire (et pris dans la
+    liste) quand la formation en a, toujours vide sinon."""
+    from rest_framework import serializers
+
+    liste = sous_niveaux_de(dept) if dept is not None else []
+    if not liste:
+        return ""
+    texte = " ".join(str(valeur or "").split()).lower()
+    correspondance = next((s for s in liste if s.lower() == texte), None)
+    if correspondance is None:
+        raise serializers.ValidationError({"sous_niveau": MESSAGE_SOUS_NIVEAU_COURS})
+    return correspondance

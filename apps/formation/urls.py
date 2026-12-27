@@ -39,6 +39,9 @@ from apps.formation.views import (
     LeconUpdateView,
     LeconDeleteView,
     LeconLikeView,
+    LeconFavoriView,
+    CoursFavoriView,
+    ChoisirSousNiveauView,
     ModuleCreateView,
     ModuleListByCoursView,
     ModuleUpdateView,
@@ -180,6 +183,13 @@ urlpatterns = [
     path("lecons/<int:lecon_id>/modifier/", LeconUpdateView.as_view(), name="lecon-modifier"),
     path("lecons/<int:lecon_id>/supprimer/", LeconDeleteView.as_view(), name="lecon-supprimer"),
     path("apprenant/lecon/<int:lecon_id>/like/", LeconLikeView.as_view(), name="lecon-like"),
+    path("apprenant/lecon/<int:objet_id>/favori/", LeconFavoriView.as_view(), name="lecon-favori"),
+    path("cours/<int:objet_id>/favori/", CoursFavoriView.as_view(), name="cours-favori"),
+    path(
+        "apprenant/departement/<int:departement_id>/sous-niveau/",
+        ChoisirSousNiveauView.as_view(),
+        name="choisir-sous-niveau",
+    ),
     # ── MODULES ───────────────────────────────────────────────────
     path("cours/<int:cours_id>/modules/", ModuleCreateView.as_view(), name="module-create"),
     path(
