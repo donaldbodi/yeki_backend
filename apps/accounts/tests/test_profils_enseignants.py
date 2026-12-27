@@ -70,7 +70,7 @@ def test_connexion_ignore_le_profil_en_attente_puis_propose_le_choix(
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
-    "role", ["enseignant", "enseignant_principal", "enseignant_cadre", "enseignant_admin"]
+    "role", ["enseignant", "enseignant_principal", "enseignant_cadre", "enseignant_admin", "admin"]
 )
 def test_tous_les_roles_enseignants_creent_un_enseignant_secondaire(role):
     """Coordonnateur (enseignant_admin), cadre, principal ou enseignant : le

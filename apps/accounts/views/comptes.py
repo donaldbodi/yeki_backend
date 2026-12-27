@@ -201,7 +201,9 @@ class ChangerNiveauView(APIView):
         )
 
 
-ROLES_ENSEIGNANTS = ("enseignant", "enseignant_principal", "enseignant_cadre", "enseignant_admin")
+# Rôles qui peuvent ajouter un profil enseignant lié : tous les enseignants
+# (secondaire, principal, cadre, coordonnateur) et l'administrateur général.
+ROLES_ENSEIGNANTS = ("enseignant", "enseignant_principal", "enseignant_cadre", "enseignant_admin", "admin")
 
 
 class AjouterProfilEnseignantView(APIView):
@@ -230,7 +232,7 @@ class AjouterProfilEnseignantView(APIView):
         ancien = request.user
         ancien_profil = getattr(ancien, "profile", None)
         if ancien_profil is None or ancien_profil.user_type not in ROLES_ENSEIGNANTS:
-            return Response({"detail": "Réservé aux enseignants."}, status=403)
+            return Response({"detail": "Réservé aux enseignants et à l'administration."}, status=403)
         username = " ".join(str(request.data.get("username") or "").split())
         if not username:
             return Response({"detail": "Le nom d'utilisateur est obligatoire."}, status=400)
