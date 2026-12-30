@@ -102,13 +102,23 @@ def email_pris(email: str, user=None) -> bool:
     return qs.exists()
 
 
-def resume_compte(user, actuel=None) -> dict:
+def resume_compte(user, actuel=None, request=None) -> dict:
     """Ce qu'il faut pour reconnaître un compte dans une liste de choix."""
     profil = getattr(user, "profile", None)
     departement = profil.departement if profil else None
+    avatar = None
+    if profil is not None and profil.avatar:
+        try:
+            avatar = profil.avatar.url
+            if request is not None:
+                avatar = request.build_absolute_uri(avatar)
+        except ValueError:
+            avatar = None
     return {
         "id": user.pk,
         "username": user.username,
+        "nom": f"{user.first_name} {user.last_name}".strip() or user.username,
+        "avatar_url": avatar,
         "niveau": (profil.niveau if profil else "") or "",
         "parcours": (profil.cursus if profil else "") or "",
         "departement": departement.nom if departement else "",

@@ -9,7 +9,7 @@ from apps.accounts.models import Profile
 
 from apps.accounts.serializers import ProfilDetailSerializer, normaliser_telephone
 from apps.evaluation.models import Devoir
-from apps.formation.statistiques import apprenants_et_inscrits
+from apps.formation.statistiques import apprenants_et_inscrits, apprenants_et_inscrits_cours
 from apps.formation.models import Cours, Lecon, Departement
 from apps.evaluation.models import SoumissionDevoir, EvaluationExercice
 
@@ -180,8 +180,7 @@ class ProfilStatsView(APIView):
             else:
                 cours_qs = profile.cours_secondaires.all()
             nb_lecons = Lecon.objects.filter(created_by=profile).count()
-            depts = set(cours_qs.values_list("departement_id", flat=True))
-            nb_apprenants, nb_inscrits = apprenants_et_inscrits(depts)
+            nb_apprenants, nb_inscrits = apprenants_et_inscrits_cours(list(cours_qs.values_list("pk", flat=True)))
             stats = {
                 "nb_cours": cours_qs.count(),
                 "nb_lecons": nb_lecons,

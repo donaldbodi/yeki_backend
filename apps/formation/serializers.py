@@ -211,6 +211,51 @@ class CoursSerializer(serializers.ModelSerializer):
         ]
 
 
+class CoursListeSerializer(CoursSerializer):
+    """Ligne légère d'une liste de cours (`GET /cours/`) : sans les leçons,
+    avec le département, le parcours, l'enseignant principal et le taux de
+    complétion réel."""
+
+    departement_nom = serializers.CharField(source="departement.nom", read_only=True)
+    parcours_id = serializers.IntegerField(source="departement.parcours_id", read_only=True)
+    parcours_nom = serializers.CharField(source="departement.parcours.nom", read_only=True, default="")
+    enseignant_principal_nom = serializers.SerializerMethodField()
+    taux_completion = serializers.SerializerMethodField()
+
+    def get_enseignant_principal_nom(self, obj):
+        ep = obj.enseignant_principal
+        if ep is None:
+            return None
+        return f"{ep.user.first_name} {ep.user.last_name}".strip() or ep.user.username
+
+    def get_taux_completion(self, obj):
+        return self._stats(obj)["taux_moyen"]
+
+    class Meta(CoursSerializer.Meta):
+        fields = [
+            "id",
+            "titre",
+            "niveau",
+            "sous_niveau",
+            "matiere",
+            "description_brief",
+            "color_code",
+            "icon_name",
+            "created_at",
+            "departement",
+            "departement_nom",
+            "parcours_id",
+            "parcours_nom",
+            "enseignant_principal_nom",
+            "nb_lecons",
+            "nb_devoirs",
+            "nb_exercices",
+            "nb_apprenants",
+            "nb_inscrits",
+            "taux_completion",
+        ]
+
+
 class CoursCreateSerializer(serializers.ModelSerializer):
     departement = serializers.PrimaryKeyRelatedField(queryset=Departement.objects.all())
     enseignant_principal = serializers.PrimaryKeyRelatedField(

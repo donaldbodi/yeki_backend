@@ -20,8 +20,8 @@ from apps.evaluation.models import Devoir, SoumissionDevoir
 from apps.evaluation.services import ClassementService
 from apps.formation.statistiques import (
     apprenants_et_inscrits,
-    apprenants_par_departement,
-    inscrits_par_departement,
+    apprenants_et_inscrits_cours,
+    apprenants_et_inscrits_par_cours,
     stats_cours,
     stats_departements,
 )
@@ -248,13 +248,11 @@ class EnseignantCadreDashboardView(APIView):
                 nb_cours_ep = Cours.objects.filter(
                     enseignant_principal=ep, departement__in=departements
                 ).count()
-                # Élèves distincts des départements où il enseigne.
-                nb_app_ep = apprenants_et_inscrits(
-                    set(
-                        Cours.objects.filter(
-                            enseignant_principal=ep, departement__in=departements
-                        ).values_list("departement_id", flat=True)
-                    )
+                # Élèves distincts qui suivent ses cours (niveau exact).
+                nb_app_ep = apprenants_et_inscrits_cours(
+                    Cours.objects.filter(
+                        enseignant_principal=ep, departement__in=departements
+                    ).values_list("pk", flat=True)
                 )[0]
 
                 # Somme brute des points d'exercices (pas de moyenne, P6.1).
@@ -398,15 +396,12 @@ class PrincipalDashboardAPIView(APIView):
         nb_lecons = Lecon.objects.filter(cours_id__in=cours_ids).count()
         nb_devoirs = Devoir.objects.filter(cours_lie_id__in=cours_ids).count()
 
-        # Élèves des départements de ses cours (apps/formation/statistiques.py) :
-        # rattachés pour le nombre d'apprenants ; abonnés (inscrits) pour les
-        # devoirs, qui leur sont réservés.
-        dept_par_cours = dict(Cours.objects.filter(pk__in=cours_ids).values_list("pk", "departement_id"))
-        ids_depts = set(dept_par_cours.values())
-        apprenants_par_dept = apprenants_par_departement(ids_depts)
-        inscrits_par_dept = inscrits_par_departement(ids_depts)
-        apprenants = len(set().union(*apprenants_par_dept.values())) if ids_depts else 0
-        ids_inscrits = set().union(*inscrits_par_dept.values()) if ids_depts else set()
+        # Élèves qui suivent ses cours (apps/formation/statistiques.py : niveau
+        # exact du cours) : rattachés pour le nombre d'apprenants ; abonnés
+        # (inscrits) pour les devoirs, qui leur sont réservés.
+        app_par_cours, ins_par_cours = apprenants_et_inscrits_par_cours(cours_ids)
+        apprenants = len(set().union(*app_par_cours.values()))
+        ids_inscrits = set().union(*ins_par_cours.values())
         apprenants_list = list(Profile.objects.filter(user_id__in=ids_inscrits).select_related("user"))
         nb_inscrits = len(apprenants_list)
 
@@ -496,8 +491,8 @@ class PrincipalDashboardAPIView(APIView):
                 devoirs = devoirs_par_cours_id.get(c.id, [])
                 nb_devoirs_cours = len(devoirs)
 
-                # Rendus attendus : élèves abonnés au département du cours.
-                apprenants_cours = len(inscrits_par_dept.get(dept_par_cours.get(c.id), ()))
+                # Rendus attendus : élèves abonnés qui suivent ce cours.
+                apprenants_cours = len(ins_par_cours.get(c.id, ()))
 
                 total_rendus_cours = 0
                 for d in devoirs:
@@ -671,11 +666,11 @@ class PrincipalApprenantsCoursAPIView(APIView):
         if not (cours.departement and cours.departement.parcours):
             return Response([])
 
-        # Élèves rattachés au département du cours, avec leur statut
+        # Élèves qui suivent ce cours (niveau exact), avec leur statut
         # d'abonnement (apps/formation/statistiques.py).
-        dept_id = cours.departement_id
-        ids_apprenants = apprenants_par_departement([dept_id])[dept_id]
-        ids_inscrits = inscrits_par_departement([dept_id])[dept_id]
+        app_par_cours, ins_par_cours = apprenants_et_inscrits_par_cours([cours.pk])
+        ids_apprenants = app_par_cours[cours.pk]
+        ids_inscrits = ins_par_cours[cours.pk]
         apprenants = list(Profile.objects.filter(user_id__in=ids_apprenants).select_related("user"))
 
         nb_devoirs_total = Devoir.objects.filter(cours_lie=cours).count()

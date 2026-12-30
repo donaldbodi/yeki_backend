@@ -98,6 +98,7 @@ def _serialise_cours(c, prog_map):
         "icon": c.icon_name or "school",
         "color": c.color_code or "#2884A0",
         "progression": prog_map.get(c.id, 0.0),
+        "created_at": c.created_at.isoformat() if c.created_at else None,
         "sous_niveau": c.sous_niveau or "",
         "niveau": c.niveau,
         # Infos département (= concours/formation)

@@ -1,5 +1,6 @@
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 
 from rest_framework import serializers, status, generics
@@ -38,6 +39,7 @@ from apps.formation.models import (
 )
 from apps.formation.serializers import (
     CoursSerializer,
+    CoursListeSerializer,
     CoursCreateSerializer,
     ModuleAvecLeconsSerializer,
     LeconCreateSerializer,
@@ -55,6 +57,7 @@ from apps.formation.services import (
     niveaux_distincts,
     niveaux_formation_disponibles,
     niveaux_reference,
+    _trier_niveaux,
 )
 
 
@@ -344,6 +347,7 @@ class ApprenantCursusAPIView(PaginatedListMixin, APIView):
                     "icon": c.icon_name or "school",
                     "color": c.color_code or "#2884A0",
                     "progression": prog_map.get(c.id, 0.0),
+                    "created_at": c.created_at.isoformat() if c.created_at else None,
                     "niveau": c.niveau,
                     "departement_id": c.departement_id,
                     "est_accessible": _est_accessible(c.departement),
@@ -545,7 +549,8 @@ class DepartementNiveauxAPIView(APIView):
     summary="Lister les cours visibles selon le rôle de l'utilisateur",
     description=(
         "Retourne, paginés, les cours visibles par l'utilisateur connecté selon "
-        "son rôle : tous les cours pour admin/enseignant_admin/service_client, "
+        "son rôle : tous les cours pour admin/service_client, ceux de ses parcours "
+        "pour un enseignant_admin, "
         "les cours du département pour un enseignant_cadre, les cours dont il "
         "est enseignant principal pour un enseignant_principal, ses cours "
         "secondaires pour un enseignant. Câblée en P9.6 (`GET /cours/`) — "
@@ -564,8 +569,24 @@ class DepartementNiveauxAPIView(APIView):
             "niveau", OpenApiTypes.STR, OpenApiParameter.QUERY, required=False,
             description="Filtre optionnel par niveau.",
         ),
+        OpenApiParameter(
+            "parcours_id", OpenApiTypes.INT, OpenApiParameter.QUERY, required=False,
+            description="Filtre optionnel par parcours.",
+        ),
+        OpenApiParameter(
+            "q", OpenApiTypes.STR, OpenApiParameter.QUERY, required=False,
+            description="Recherche (titre, niveau, matière, département, parcours, enseignant principal).",
+        ),
+        OpenApiParameter(
+            "tri", OpenApiTypes.STR, OpenApiParameter.QUERY, required=False,
+            description="`recent` (défaut, plus récents d'abord) ou `titre`.",
+        ),
+        OpenApiParameter(
+            "filtres", OpenApiTypes.BOOL, OpenApiParameter.QUERY, required=False,
+            description="Ajoute `filtres` (niveaux, départements, parcours proposés) à la réponse.",
+        ),
     ],
-    responses={200: CoursSerializer(many=True)},
+    responses={200: CoursListeSerializer(many=True)},
     examples=[EXEMPLE_PAGINATION, *ERREURS_COURANTES],
 )
 @api_view(["GET"])
@@ -577,12 +598,15 @@ def liste_cours(request):
     # puisque la route n'existait pas encore).
     profile = request.user.profile
 
-    # `service_client` reçoit tout, comme admin/enseignant_admin — il n'est
+    # `service_client` reçoit tout, comme admin — il n'est
     # rattaché à aucun département/cours particulier (contrairement aux
     # autres rôles), et a besoin de parcourir l'ensemble du catalogue pour
     # affecter un répétiteur au bon cours.
-    if profile.user_type in ["admin", "enseignant_admin", "service_client"]:
+    if profile.user_type in ["admin", "service_client"]:
         qs = Cours.objects.all()
+    elif profile.user_type == "enseignant_admin":
+        # Les cours des parcours qu'il administre.
+        qs = Cours.objects.filter(departement__parcours__admin=profile)
     elif profile.user_type == "enseignant_cadre":
         qs = Cours.objects.filter(departement__cadre=profile)
     elif profile.user_type == "enseignant_principal":
@@ -592,17 +616,53 @@ def liste_cours(request):
     else:
         return Response({"error": "Rôle non géré"}, status=status.HTTP_403_FORBIDDEN)
 
+    # Choix proposés dans les filtres : ceux de l'ensemble visible (avant
+    # recherche et filtres), pour que la liste ne se vide jamais d'elle-même.
+    base = qs
+    parcours_id = request.query_params.get("parcours_id")
+    if parcours_id:
+        qs = qs.filter(departement__parcours_id=parcours_id)
     departement_id = request.query_params.get("departement_id")
     if departement_id:
         qs = qs.filter(departement_id=departement_id)
     niveau = request.query_params.get("niveau")
     if niveau:
         qs = qs.filter(niveau=niveau)
+    for mot in (request.query_params.get("q") or "").split()[:6]:
+        qs = qs.filter(
+            Q(titre__icontains=mot)
+            | Q(niveau__icontains=mot)
+            | Q(sous_niveau__icontains=mot)
+            | Q(matiere__icontains=mot)
+            | Q(departement__nom__icontains=mot)
+            | Q(departement__parcours__nom__icontains=mot)
+            | Q(enseignant_principal__user__first_name__icontains=mot)
+            | Q(enseignant_principal__user__last_name__icontains=mot)
+        )
+    tri = request.query_params.get("tri")
+    ordre = ("titre", "id") if tri == "titre" else ("-created_at", "-id")
+    qs = qs.select_related("departement__parcours", "enseignant_principal__user").order_by(*ordre).distinct()
 
     paginator = YekiPageNumberPagination()
     page = paginator.paginate_queryset(qs, request)
-    serializer = CoursSerializer(page, many=True)
-    return paginator.get_paginated_response(serializer.data)
+    serializer = CoursListeSerializer(page, many=True)
+    reponse = paginator.get_paginated_response(serializer.data)
+    if request.query_params.get("filtres") in ("1", "true"):
+        lignes = base.values_list(
+            "niveau", "departement_id", "departement__nom", "departement__parcours_id", "departement__parcours__nom"
+        ).distinct()
+        niveaux, departements, parcours = set(), {}, {}
+        for niv, d_id, d_nom, p_id, p_nom in lignes:
+            if niv:
+                niveaux.add(niv)
+            departements[d_id] = {"id": d_id, "nom": d_nom, "parcours_id": p_id}
+            parcours[p_id] = {"id": p_id, "nom": p_nom}
+        reponse.data["filtres"] = {
+            "niveaux": _trier_niveaux(niveaux),
+            "departements": sorted(departements.values(), key=lambda d: (d["nom"] or "").lower()),
+            "parcours": sorted(parcours.values(), key=lambda p: (p["nom"] or "").lower()),
+        }
+    return reponse
 
 
 @extend_schema_view(

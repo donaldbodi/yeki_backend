@@ -13,16 +13,18 @@ from apps.formation.models import Departement, DepartementSuivi, Lecon, Module
 from apps.formation.statistiques import apprenants_et_inscrits, stats_cours, stats_departements
 
 
-def _eleve(nom, departement=None):
+def _eleve(nom, departement=None, niveau=""):
     u = User.objects.create_user(username=nom, password="x")
-    Profile.objects.create(user=u, user_type="apprenant", departement=departement, is_active=True)
+    Profile.objects.create(user=u, user_type="apprenant", departement=departement, niveau=niveau, is_active=True)
     return u
 
 
 @pytest.mark.django_db
 def test_apprenants_rattaches_et_inscrits_abonnes(departement, cours, user_apprenant, user_apprenant_premium):
     autre = Departement.objects.create(nom="Autre", parcours=departement.parcours)
-    suiveur = _eleve("suiveur", departement=autre)
+    # Même niveau que le cours : il le suit (un élève d'un autre niveau ne
+    # compte pas pour ce cours, voir test_stats_par_niveau.py).
+    suiveur = _eleve("suiveur", departement=autre, niveau="Terminale")
     DepartementSuivi.objects.create(apprenant=suiveur, departement=departement)
     masque = _eleve("masque", departement=autre)
     DepartementSuivi.objects.create(apprenant=masque, departement=departement, masque=True)

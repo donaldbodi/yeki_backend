@@ -13,6 +13,7 @@ from apps.formation.views.certificats import infos_modele
 from apps.core.frequentation import resume as resume_frequentation
 from apps.formation.statistiques import (
     apprenants_et_inscrits,
+    apprenants_et_inscrits_cours,
     apprenants_et_inscrits_plateforme,
     stats_cours,
     stats_departements,
@@ -485,7 +486,7 @@ def get_dashboard_data(request):
         # L'écran de l'enseignant lit ce bloc ; il n'était jamais renvoyé
         # (tous ses chiffres restaient à 0).
         stats_c = stats_cours(cours)
-        nb_apprenants, nb_inscrits = apprenants_et_inscrits({s["departement_id"] for s in stats_c.values()})
+        nb_apprenants, nb_inscrits = apprenants_et_inscrits_cours(list(stats_c))
         data["stats"] = {
             "nb_cours": len(stats_c),
             "nb_apprenants": nb_apprenants,

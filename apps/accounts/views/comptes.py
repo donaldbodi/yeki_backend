@@ -39,7 +39,7 @@ class ComptesLiesView(APIView):
     )
     def get(self, request):
         comptes = [
-            resume_compte(u, actuel=request.user)
+            resume_compte(u, actuel=request.user, request=request)
             for u in comptes_du_groupe(request.user)
             if u.is_active
         ]
@@ -214,7 +214,7 @@ class AjouterProfilEnseignantView(APIView):
     e-mail, téléphone et mot de passe, nouveau nom d'utilisateur. Le nouveau
     profil est en attente de validation, comme toute inscription enseignant ;
     l'administration lui attribue ensuite son rôle. On passe d'un profil à
-    l'autre sans ressaisir le mot de passe (« Changer de profil »)."""
+    l'autre sans ressaisir le mot de passe (« Mes comptes »)."""
 
     permission_classes = [IsAuthenticated]
 
@@ -277,7 +277,7 @@ class AjouterProfilEnseignantView(APIView):
                 "detail": (
                     "Votre nouveau profil d'enseignant secondaire est créé et attend la validation "
                     "de l'administration. "
-                    "Vous pourrez ensuite y passer depuis « Changer de profil »."
+                    "Vous pourrez ensuite y passer depuis « Mes comptes »."
                 ),
                 "compte": resume_compte(nouveau),
             },

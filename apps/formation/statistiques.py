@@ -12,9 +12,18 @@ Définitions (décision produit) :
   ou ajouté dans « Mon cursus » (`DepartementSuivi`, non masqué) ;
 - **apprenants inscrits** : ceux qui ont un abonnement en cours à ce
   département (`AbonnementPremium` actif et non expiré).
-Les apprenants d'un cours sont ceux de son département. Un élève compte une
-seule fois par département, par parcours ou sur la plateforme, même s'il
-suit plusieurs cours.
+Les apprenants d'un cours sont ceux de son département **qui suivent ce
+cours**, c'est-à-dire, comme l'écran de l'apprenant les lui montre :
+- dans un cursus, les élèves du **niveau exact** du cours (un élève de
+  Terminale C ne compte que pour les cours de Terminale C, jamais pour ceux
+  des autres Terminales) — un élève qui change de niveau est un autre compte,
+  donc un autre élève ;
+- dans une formation à sous-niveaux, les élèves du sous-niveau du cours (les
+  cours communs, sans sous-niveau, comptent tous les élèves) ;
+- ailleurs (prépa concours, formation sans sous-niveau), tous les élèves du
+  département.
+Un élève compte une seule fois par département, par parcours ou sur la
+plateforme, même s'il suit plusieurs cours.
 """
 
 from collections import defaultdict
@@ -89,7 +98,8 @@ def stats_departements(departements, stats_cours_sortie: dict | None = None) -> 
         nb_lecons = sum(c["nb_lecons"] for c in liste)
         nb_app = len(apprenants[d])
         terminees = sum(c["_lecons_terminees"] for c in liste)
-        possible = nb_lecons * nb_app
+        # Chaque élève ne peut terminer que les leçons des cours de son niveau.
+        possible = sum(c["nb_lecons"] * c["nb_apprenants"] for c in liste)
         resultat[d] = {
             "nb_apprenants": nb_app,
             "nb_inscrits": len(inscrits[d]),
@@ -100,6 +110,85 @@ def stats_departements(departements, stats_cours_sortie: dict | None = None) -> 
             "taux_moyen": round(min(terminees, possible) / possible * 100, 1) if possible else 0.0,
         }
     return resultat
+
+
+def _cle(texte) -> str:
+    return " ".join(str(texte or "").split()).lower()
+
+
+def apprenants_et_inscrits_par_cours(cours, apprenants=None, inscrits=None) -> tuple:
+    """
+    ({cours_id: set(user_id)} des apprenants, {cours_id: set(user_id)} des
+    inscrits) — les élèves qui suivent réellement chaque cours (niveau exact
+    dans un cursus, sous-niveau dans une formation ; voir l'en-tête).
+    `apprenants`/`inscrits` : résultats déjà calculés par département.
+    """
+    from apps.accounts.models import Profile
+    from apps.formation.models import ChoixSousNiveau, Cours
+
+    ids = _ids(cours)
+    if not ids:
+        return {}, {}
+    lignes = list(
+        Cours.objects.filter(pk__in=ids).values_list(
+            "pk",
+            "departement_id",
+            "niveau",
+            "sous_niveau",
+            "departement__parcours__type_parcours",
+            "departement__est_formation_metier",
+            "departement__est_formation_classique",
+            "departement__sous_niveaux",
+        )
+    )
+    depts = {ligne[1] for ligne in lignes}
+    if apprenants is None:
+        apprenants = apprenants_par_departement(depts)
+    if inscrits is None:
+        inscrits = inscrits_par_departement(depts)
+
+    tous = set()
+    for d in depts:
+        tous |= apprenants.get(d, set()) | inscrits.get(d, set())
+    niveaux = {u: _cle(n) for u, n in Profile.objects.filter(user_id__in=tous).values_list("user_id", "niveau")}
+    choix = {
+        (u, d): _cle(s)
+        for u, d, s in ChoixSousNiveau.objects.filter(departement_id__in=depts, apprenant_id__in=tous).values_list(
+            "apprenant_id", "departement_id", "sous_niveau"
+        )
+    }
+
+    app_cours, ins_cours = {}, {}
+    for pk, dept, niveau, sous_niveau, type_parcours, metier, classique, sous_niveaux in lignes:
+        filtre = None
+        if type_parcours == "cursus" and _cle(niveau):
+            cible = _cle(niveau)
+
+            def filtre(u, cible=cible):
+                return niveaux.get(u) == cible
+
+        elif (metier or classique) and _cle(sous_niveau) and any(
+            isinstance(s, str) and s.strip() for s in (sous_niveaux or [])
+        ):
+            cible = _cle(sous_niveau)
+
+            def filtre(u, cible=cible, dept=dept):
+                return choix.get((u, dept)) == cible
+
+        base_app = apprenants.get(dept, set())
+        base_ins = inscrits.get(dept, set())
+        app_cours[pk] = {u for u in base_app if filtre(u)} if filtre else set(base_app)
+        ins_cours[pk] = {u for u in base_ins if filtre(u)} if filtre else set(base_ins)
+    return app_cours, ins_cours
+
+
+def apprenants_et_inscrits_cours(cours) -> tuple:
+    """(nb apprenants distincts, nb inscrits distincts) qui suivent au moins
+    un des cours donnés (enseignant principal, enseignant)."""
+    app_cours, ins_cours = apprenants_et_inscrits_par_cours(cours)
+    apprenants = set().union(*app_cours.values()) if app_cours else set()
+    inscrits = set().union(*ins_cours.values()) if ins_cours else set()
+    return len(apprenants), len(inscrits)
 
 
 def stats_cours(cours, apprenants=None, inscrits=None) -> dict:
@@ -115,11 +204,7 @@ def stats_cours(cours, apprenants=None, inscrits=None) -> dict:
         cours = Cours.objects.filter(pk__in=_ids(cours))
     lignes = list(cours.values_list("pk", "departement_id"))
     ids = [pk for pk, _ in lignes]
-    depts = {d for _, d in lignes}
-    if apprenants is None:
-        apprenants = apprenants_par_departement(depts)
-    if inscrits is None:
-        inscrits = inscrits_par_departement(depts)
+    app_cours, ins_cours = apprenants_et_inscrits_par_cours(ids, apprenants=apprenants, inscrits=inscrits)
 
     def compte(qs, champ):
         return dict(qs.values(champ).annotate(n=Count("pk")).values_list(champ, "n"))
@@ -131,14 +216,14 @@ def stats_cours(cours, apprenants=None, inscrits=None) -> dict:
 
     resultat = {}
     for pk, dept in lignes:
-        nb_app = len(apprenants.get(dept, ()))
+        nb_app = len(app_cours.get(pk, ()))
         nb_lecons = lecons.get(pk, 0)
         possible = nb_lecons * nb_app
         fait = terminees.get(pk, 0)
         resultat[pk] = {
             "departement_id": dept,
             "nb_apprenants": nb_app,
-            "nb_inscrits": len(inscrits.get(dept, ())),
+            "nb_inscrits": len(ins_cours.get(pk, ())),
             "nb_lecons": nb_lecons,
             "nb_exercices": exercices.get(pk, 0),
             "nb_devoirs": devoirs.get(pk, 0),

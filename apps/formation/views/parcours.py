@@ -367,6 +367,7 @@ def serialiser_departement_apprenant(dept, profile, request):
             "nb_lecons": cours.nb_lecons,
             "nb_devoirs": cours.nb_devoirs,
             "progression": 0.0,
+            "created_at": cours.created_at.isoformat() if cours.created_at else None,
         }
         for cours in cours_pour_apprenant(dept, profile)
     ]
